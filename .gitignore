@@ -1,0 +1,14 @@
+# Anchor / Rust build output
+target/
+.anchor/
+**/*.rs.bk
+
+# Local validator state
+test-ledger/
+
+# Node
+node_modules/
+.yarn/
+
+# Editor / OS
+.DS_Store

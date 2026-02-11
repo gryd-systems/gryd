@@ -1,0 +1,20 @@
+[toolchain]
+package_manager = "pnpm"
+anchor_version = "0.31.1"
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.localnet]
+verdx_bench = "Y52J7kJcqph4PxWyru5W4eqb9pJw8FdMHxsWVM3xhLW"
+
+[registry]
+url = "https://api.apr.dev"
+
+[provider]
+cluster = "localnet"
+wallet = "~/.config/solana/id.json"
+
+[scripts]
+test = "pnpm exec ts-mocha -p ./tsconfig.json -t 1000000 tests/**/*.ts"
