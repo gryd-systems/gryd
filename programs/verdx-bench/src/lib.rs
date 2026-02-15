@@ -1,5 +1,11 @@
 use anchor_lang::prelude::*;
 
+pub mod errors;
+pub mod state;
+
+use errors::BenchError;
+use state::*;
+
 declare_id!("Y52J7kJcqph4PxWyru5W4eqb9pJw8FdMHxsWVM3xhLW");
 
 // Program symbols and on-chain account names use the VERDX concept vocabulary

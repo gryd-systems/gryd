@@ -1,0 +1,170 @@
+use anchor_lang::prelude::*;
+
+use crate::errors::BenchError;
+
+// ---------------------------------------------------------------------------
+// Bounds
+// ---------------------------------------------------------------------------
+
+/// Smallest panel that can produce a minority at all. A panel of one has no
+/// dissent to record and nothing to disagree with, which defeats the point.
+pub const MIN_PANEL_SIZE: u8 = 3;
+
+/// Largest panel. Every `Vec` on chain is sized against this, and it is the
+/// cap on how many opinion accounts `seal_ruling` walks in one transaction.
+pub const MAX_PANEL_SIZE: u8 = 9;
+
+/// Basis points denominator. Every ratio on chain is an integer in this unit;
+/// there is no floating point in a Solana program.
+pub const BPS_DENOMINATOR: u64 = 10_000;
+
+// ---------------------------------------------------------------------------
+// Vocabulary
+// ---------------------------------------------------------------------------
+
+/// Lifecycle of a docket.
+///
+/// `Filed -> UnderReview -> Sealed`, and an appeal re-enters through
+/// `Sealed -> Appealed -> UnderReview -> Sealed`. `Dismissed` is the terminal
+/// branch for a case no panel ever decided -- it is deliberately not a verdict,
+/// because a case nobody ruled on and a case ruled a draw are different facts.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, Debug, InitSpace)]
+pub enum DocketStatus {
+    Filed,
+    UnderReview,
+    Sealed,
+    Appealed,
+    Dismissed,
+}
+
+/// The four labels a panel can produce. Adding a fifth is a program change and
+/// an archive migration, never a client-side convention.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, Debug, InitSpace)]
+pub enum VerdictKind {
+    ForClaimant,
+    ForRespondent,
+    Split,
+    Unadjudicable,
+}
+
+impl VerdictKind {
+    /// Stable wire tag used inside commitment preimages.
+    ///
+    /// Written out rather than derived from declaration order: `as u8` would
+    /// silently renumber every label if someone reordered the enum, and every
+    /// commitment ever published would stop verifying against its own reveal.
+    pub fn tag(self) -> u8 {
+        match self {
+            VerdictKind::ForClaimant => 1,
+            VerdictKind::ForRespondent => 2,
+            VerdictKind::Split => 3,
+            VerdictKind::Unadjudicable => 4,
+        }
+    }
+}
+
+/// Why a panel declined to decide.
+///
+/// Recorded as its own outcome instead of being rounded into a win for
+/// whichever side happens to be closer. A rising share of these is
+/// information about the disputes arriving, not noise to be smoothed away.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, Debug, InitSpace)]
+pub enum UnadjudicableReason {
+    InsufficientEvidence,
+    AmbiguousStandard,
+    OutOfScope,
+}
+
+impl UnadjudicableReason {
+    /// Wire tag, 1-based so that `0` can mean "no reason, this is not an
+    /// unadjudicable verdict" inside a preimage.
+    pub fn tag(self) -> u8 {
+        match self {
+            UnadjudicableReason::InsufficientEvidence => 1,
+            UnadjudicableReason::AmbiguousStandard => 2,
+            UnadjudicableReason::OutOfScope => 3,
+        }
+    }
+
+    pub fn from_index(index: usize) -> Option<Self> {
+        match index {
+            0 => Some(UnadjudicableReason::InsufficientEvidence),
+            1 => Some(UnadjudicableReason::AmbiguousStandard),
+            2 => Some(UnadjudicableReason::OutOfScope),
+            _ => None,
+        }
+    }
+
+    pub fn index(self) -> usize {
+        match self {
+            UnadjudicableReason::InsufficientEvidence => 0,
+            UnadjudicableReason::AmbiguousStandard => 1,
+            UnadjudicableReason::OutOfScope => 2,
+        }
+    }
+}
+
+/// An outcome value: the label plus, for a split, its division.
+///
+/// Two splits with different shares are two different outcomes, which is why
+/// the share travels with the label instead of being folded into it. Equality
+/// on this struct is the reversal test.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, Debug, InitSpace)]
+pub struct Outcome {
+    pub kind: VerdictKind,
+    /// Claimant's share in basis points. Meaningful only on `Split`; forced to
+    /// zero on every other label so a junk value cannot split one tally bucket
+    /// into two and manufacture a hung panel.
+    pub claimant_bps: u16,
+}
+
+impl Outcome {
+    pub fn new(kind: VerdictKind, claimant_bps: u16) -> Self {
+        Self {
+            kind,
+            claimant_bps: if matches!(kind, VerdictKind::Split) {
+                claimant_bps
+            } else {
+                0
+            },
+        }
+    }
+
+    pub fn unadjudicable() -> Self {
+        Self {
+            kind: VerdictKind::Unadjudicable,
+            claimant_bps: 0,
+        }
+    }
+
+    /// Reject an outcome that cannot exist, before it is ever tallied.
+    pub fn validate(&self, reason: Option<UnadjudicableReason>) -> Result<()> {
+        match self.kind {
+            VerdictKind::Split => {
+                require!(
+                    u64::from(self.claimant_bps) <= BPS_DENOMINATOR,
+                    BenchError::BpsOutOfRange
+                );
+                require!(reason.is_none(), BenchError::ReasonOnDecidedVerdict);
+            }
+            VerdictKind::Unadjudicable => {
+                require!(self.claimant_bps == 0, BenchError::BpsOnNonSplitVerdict);
+                // An unadjudicable verdict with no reason is a shrug. The whole
+                // value of this label is that it says why.
+                require!(reason.is_some(), BenchError::MissingUnadjudicableReason);
+            }
+            _ => {
+                require!(self.claimant_bps == 0, BenchError::BpsOnNonSplitVerdict);
+                require!(reason.is_none(), BenchError::ReasonOnDecidedVerdict);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// One bucket of the running vote count for a round.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, Debug, InitSpace)]
+pub struct OutcomeTally {
+    pub outcome: Outcome,
+    pub votes: u8,
+}
