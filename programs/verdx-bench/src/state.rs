@@ -168,3 +168,42 @@ pub struct OutcomeTally {
     pub outcome: Outcome,
     pub votes: u8,
 }
+
+// ---------------------------------------------------------------------------
+// Accounts
+// ---------------------------------------------------------------------------
+
+/// The bench: global authority, treasury sink, the monotonic case counter, and
+/// the aggregate honesty counters.
+///
+/// The counters live here so published figures are read off chain state rather
+/// than hardcoded into a page. `total_sealed` counts cases; `total_opinions`
+/// and `total_dissenting_opinions` count individual votes. Those are different
+/// denominators measuring different things and must never be merged.
+#[account]
+#[derive(InitSpace)]
+pub struct Bench {
+    pub authority: Pubkey,
+    pub treasury: Pubkey,
+    pub docket_counter: u64,
+    /// Cases sealed, counted once per docket. An appeal re-seals the same case
+    /// and does not increment this -- otherwise appealed cases would be
+    /// over-weighted in every rate that divides by it.
+    pub total_sealed: u64,
+    /// Individual juror opinions folded into a seal, all rounds.
+    pub total_opinions: u64,
+    /// Of those, the ones outside the majority. Vote-unit minority rate.
+    pub total_dissenting_opinions: u64,
+    /// Cases where the panel was not unanimous. Case-unit dissent rate.
+    pub total_dissenting_cases: u64,
+    pub total_appeals_heard: u64,
+    pub total_appeals_reversed: u64,
+    pub current_revision: u32,
+    pub default_panel_size: u8,
+    pub min_deposit_lamports: u64,
+    pub juror_bond_lamports: u64,
+    /// Share of a round's deposit that funds juror rewards. The remainder is
+    /// the treasury cut.
+    pub juror_reward_bps: u16,
+    pub bump: u8,
+}

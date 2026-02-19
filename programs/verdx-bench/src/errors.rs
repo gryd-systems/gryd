@@ -5,6 +5,9 @@ use anchor_lang::prelude::*;
 /// code tells them which rule they hit.
 #[error_code]
 pub enum BenchError {
+    // --- configuration ---
+    #[msg("Panel size is outside the allowed range")]
+    PanelSizeOutOfRange,
     #[msg("Basis-point value exceeds 10000")]
     BpsOutOfRange,
     #[msg("A claimant share may only be set on a Split verdict")]
