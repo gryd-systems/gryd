@@ -207,3 +207,25 @@ pub struct Bench {
     pub juror_reward_bps: u16,
     pub bump: u8,
 }
+
+/// A model seated on the bench.
+///
+/// `dissents` is kept per juror on purpose: a single model holding most of the
+/// minority opinions is not a sensitive model, it is a differently aligned one,
+/// and that is a signal to reconsider the roster. An aggregate rate hides it.
+#[account]
+#[derive(InitSpace)]
+pub struct Juror {
+    pub juror: Pubkey,
+    pub model_id_hash: [u8; 32],
+    /// Hash of the reading this juror is instructed to apply.
+    pub lens_hash: [u8; 32],
+    pub active: bool,
+    pub commits: u32,
+    pub reveals: u32,
+    /// Missed reveals. Drives the slash tier and never decreases.
+    pub strikes: u32,
+    pub dissents: u32,
+    pub slashed_lamports: u64,
+    pub bump: u8,
+}

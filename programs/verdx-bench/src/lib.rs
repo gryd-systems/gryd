@@ -67,6 +67,35 @@ pub mod verdx_bench {
         bench.bump = ctx.bumps.bench;
         Ok(())
     }
+
+    /// Seat a model on the bench.
+    pub fn enroll_juror(
+        ctx: Context<EnrollJuror>,
+        model_id_hash: [u8; 32],
+        lens_hash: [u8; 32],
+    ) -> Result<()> {
+        let juror = &mut ctx.accounts.juror_record;
+        juror.juror = ctx.accounts.juror.key();
+        juror.model_id_hash = model_id_hash;
+        juror.lens_hash = lens_hash;
+        juror.active = true;
+        juror.commits = 0;
+        juror.reveals = 0;
+        juror.strikes = 0;
+        juror.dissents = 0;
+        juror.slashed_lamports = 0;
+        juror.bump = ctx.bumps.juror_record;
+        Ok(())
+    }
+
+    /// Take a model off the active roster, or put it back.
+    ///
+    /// The record itself is never deleted: its strike and dissent history is
+    /// part of the bench's published statistics and outlives its seat.
+    pub fn set_juror_active(ctx: Context<SetJurorActive>, active: bool) -> Result<()> {
+        ctx.accounts.juror_record.active = active;
+        Ok(())
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -90,4 +119,36 @@ pub struct InitializeBench<'info> {
     )]
     pub bench: Account<'info, Bench>,
     pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct EnrollJuror<'info> {
+    #[account(mut)]
+    pub authority: Signer<'info>,
+    /// CHECK: identity only. The bench seats this key; it does not sign here.
+    pub juror: UncheckedAccount<'info>,
+    #[account(seeds = [b"bench"], bump = bench.bump, has_one = authority)]
+    pub bench: Account<'info, Bench>,
+    #[account(
+        init,
+        payer = authority,
+        space = 8 + Juror::INIT_SPACE,
+        seeds = [b"juror", juror.key().as_ref()],
+        bump
+    )]
+    pub juror_record: Account<'info, Juror>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct SetJurorActive<'info> {
+    pub authority: Signer<'info>,
+    #[account(seeds = [b"bench"], bump = bench.bump, has_one = authority)]
+    pub bench: Account<'info, Bench>,
+    #[account(
+        mut,
+        seeds = [b"juror", juror_record.juror.as_ref()],
+        bump = juror_record.bump
+    )]
+    pub juror_record: Account<'info, Juror>,
 }
