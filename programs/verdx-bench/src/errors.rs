@@ -5,6 +5,9 @@ use anchor_lang::prelude::*;
 /// code tells them which rule they hit.
 #[error_code]
 pub enum BenchError {
+    #[msg("Arithmetic overflow")]
+    MathOverflow,
+
     // --- configuration ---
     #[msg("Panel size is outside the allowed range")]
     PanelSizeOutOfRange,

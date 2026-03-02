@@ -208,6 +208,28 @@ pub struct Bench {
     pub bump: u8,
 }
 
+/// One composition of the panel.
+///
+/// Panel composition is a procedurally significant choice, not an
+/// implementation detail: the same procedure run by different models produces
+/// materially different outcomes. Every change gets a revision number in the
+/// same style as a case number, so a ruling can always be read against the
+/// panel that produced it. A revision is never edited -- a change mints the
+/// next one, and the revision in force is `Bench::current_revision`.
+#[account]
+#[derive(InitSpace)]
+pub struct BenchRevision {
+    pub revision: u32,
+    /// Hash of the model roster: ids and versions, in panel order.
+    pub roster_hash: [u8; 32],
+    pub prompt_template_hash: [u8; 32],
+    pub panel_size: u8,
+    /// Hash of the human-readable note explaining why the roster changed.
+    pub note_hash: [u8; 32],
+    pub activated_at: i64,
+    pub bump: u8,
+}
+
 /// A model seated on the bench.
 ///
 /// `dissents` is kept per juror on purpose: a single model holding most of the

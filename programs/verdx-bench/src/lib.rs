@@ -1,9 +1,11 @@
 use anchor_lang::prelude::*;
 
 pub mod errors;
+pub mod events;
 pub mod state;
 
 use errors::BenchError;
+use events::*;
 use state::*;
 
 declare_id!("Y52J7kJcqph4PxWyru5W4eqb9pJw8FdMHxsWVM3xhLW");
@@ -68,6 +70,54 @@ pub mod verdx_bench {
         Ok(())
     }
 
+    /// Mint the next bench revision.
+    ///
+    /// Roster changes are numbered like case numbers and never edited in place,
+    /// because a ruling is only interpretable against the roster that produced
+    /// it. The revision in force is `Bench::current_revision`; a revision's
+    /// retirement is the activation of its successor.
+    pub fn update_bench_revision(
+        ctx: Context<UpdateBenchRevision>,
+        roster_hash: [u8; 32],
+        prompt_template_hash: [u8; 32],
+        panel_size: u8,
+        note_hash: [u8; 32],
+    ) -> Result<()> {
+        require!(
+            (MIN_PANEL_SIZE..=MAX_PANEL_SIZE).contains(&panel_size),
+            BenchError::PanelSizeOutOfRange
+        );
+        let now = Clock::get()?.unix_timestamp;
+        let revision = ctx
+            .accounts
+            .bench
+            .current_revision
+            .checked_add(1)
+            .ok_or(BenchError::MathOverflow)?;
+
+        let record = &mut ctx.accounts.revision;
+        record.revision = revision;
+        record.roster_hash = roster_hash;
+        record.prompt_template_hash = prompt_template_hash;
+        record.panel_size = panel_size;
+        record.note_hash = note_hash;
+        record.activated_at = now;
+        record.bump = ctx.bumps.revision;
+
+        let bench = &mut ctx.accounts.bench;
+        bench.current_revision = revision;
+        bench.default_panel_size = panel_size;
+
+        emit!(BenchRevisionActivated {
+            revision,
+            roster_hash,
+            prompt_template_hash,
+            panel_size,
+            activated_at: now,
+        });
+        Ok(())
+    }
+
     /// Seat a model on the bench.
     pub fn enroll_juror(
         ctx: Context<EnrollJuror>,
@@ -118,6 +168,23 @@ pub struct InitializeBench<'info> {
         bump
     )]
     pub bench: Account<'info, Bench>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct UpdateBenchRevision<'info> {
+    #[account(mut)]
+    pub authority: Signer<'info>,
+    #[account(mut, seeds = [b"bench"], bump = bench.bump, has_one = authority)]
+    pub bench: Account<'info, Bench>,
+    #[account(
+        init,
+        payer = authority,
+        space = 8 + BenchRevision::INIT_SPACE,
+        seeds = [b"revision", bench.current_revision.saturating_add(1).to_le_bytes().as_ref()],
+        bump
+    )]
+    pub revision: Account<'info, BenchRevision>,
     pub system_program: Program<'info, System>,
 }
 
