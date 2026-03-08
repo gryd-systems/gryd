@@ -13,6 +13,10 @@ pub enum BenchError {
     PanelSizeOutOfRange,
     #[msg("Basis-point value exceeds 10000")]
     BpsOutOfRange,
+    #[msg("Dispute class tag is longer than the on-chain limit")]
+    DisputeClassTooLong,
+    #[msg("Deposit is below the bench minimum")]
+    DepositBelowMinimum,
     #[msg("A claimant share may only be set on a Split verdict")]
     BpsOnNonSplitVerdict,
     #[msg("An Unadjudicable verdict must state why")]

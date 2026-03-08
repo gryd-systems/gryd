@@ -1,4 +1,17 @@
 use anchor_lang::prelude::*;
+/// A dispute entered the docket.
+#[event]
+pub struct DocketFiled {
+    pub docket_id: u64,
+    pub filer: Pubkey,
+    pub claimant: Pubkey,
+    pub respondent: Pubkey,
+    pub evidence_hash: [u8; 32],
+    pub criteria_hash: [u8; 32],
+    pub deposit_lamports: u64,
+    pub filed_at: i64,
+}
+
 #[event]
 pub struct BenchRevisionActivated {
     pub revision: u32,

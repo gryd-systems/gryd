@@ -18,6 +18,9 @@ pub const MAX_PANEL_SIZE: u8 = 9;
 /// there is no floating point in a Solana program.
 pub const BPS_DENOMINATOR: u64 = 10_000;
 
+/// Longest dispute-class tag. Matches `dockets.dispute_class` in the archive.
+pub const MAX_DISPUTE_CLASS_LEN: usize = 32;
+
 // ---------------------------------------------------------------------------
 // Vocabulary
 // ---------------------------------------------------------------------------
@@ -249,5 +252,43 @@ pub struct Juror {
     pub strikes: u32,
     pub dissents: u32,
     pub slashed_lamports: u64,
+    pub bump: u8,
+}
+
+/// A filed dispute.
+///
+/// `evidence_hash` and `criteria_hash` are written once at filing and there is
+/// no instruction anywhere in this program that rewrites them. Swapping
+/// evidence after seeing how a panel leans therefore has no code path, which
+/// is a stronger guarantee than a rule saying not to.
+#[account]
+#[derive(InitSpace)]
+pub struct Docket {
+    pub docket_id: u64,
+    pub filer: Pubkey,
+    pub claimant: Pubkey,
+    pub respondent: Pubkey,
+    pub evidence_hash: [u8; 32],
+    pub criteria_hash: [u8; 32],
+    #[max_len(MAX_DISPUTE_CLASS_LEN)]
+    pub dispute_class: String,
+    /// Everything escrowed against this case across all rounds.
+    pub deposit_lamports: u64,
+    /// Escrow not yet assigned to a round. `open_round` moves this into the
+    /// round's reward budget, so an appeal deposit funds the appeal panel and
+    /// cannot be paid out twice.
+    pub unbudgeted_lamports: u64,
+    pub status: DocketStatus,
+    /// Current round. 0 is the original hearing; 1 and up are appeals.
+    pub round: u8,
+    /// Round whose ruling is in force. Differs from `round` while an appeal is
+    /// open, and stays put when an appeal is dismissed unheard -- the ruling
+    /// under appeal survives a hearing that never happened.
+    pub sealed_round: u8,
+    pub appeal_count: u8,
+    /// Size of the most recently opened panel. An appeal panel must be wider.
+    pub last_panel_size: u8,
+    pub filed_at: i64,
+    pub sealed_at: i64,
     pub bump: u8,
 }
