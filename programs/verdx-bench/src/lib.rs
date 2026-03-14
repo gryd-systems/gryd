@@ -226,6 +226,90 @@ pub mod verdx_bench {
         });
         Ok(())
     }
+
+    /// Open a hearing: publish the commit and reveal windows, seat the round
+    /// against the bench revision in force, and assign it the escrow that is
+    /// not yet spoken for.
+    pub fn open_round(
+        ctx: Context<OpenRound>,
+        panel_size: u8,
+        commit_window: i64,
+        reveal_window: i64,
+    ) -> Result<()> {
+        let docket = &ctx.accounts.docket;
+        let round = docket.round;
+
+        match docket.status {
+            DocketStatus::Filed => require_eq!(round, 0, BenchError::RoundMismatch),
+            DocketStatus::Appealed => require_gt!(round, 0, BenchError::RoundMismatch),
+            _ => return err!(BenchError::InvalidDocketStatus),
+        }
+
+        require!(
+            (MIN_PANEL_SIZE..=MAX_PANEL_SIZE).contains(&panel_size),
+            BenchError::PanelSizeOutOfRange
+        );
+        // An appeal that is re-heard by the same number of models is not a
+        // wider look at the case, it is the same look repeated.
+        if round > 0 {
+            require_gt!(
+                panel_size,
+                docket.last_panel_size,
+                BenchError::AppealPanelNotWider
+            );
+        }
+        require!(
+            (MIN_PHASE_WINDOW..=MAX_PHASE_WINDOW).contains(&commit_window)
+                && (MIN_PHASE_WINDOW..=MAX_PHASE_WINDOW).contains(&reveal_window),
+            BenchError::PhaseWindowOutOfRange
+        );
+
+        let now = Clock::get()?.unix_timestamp;
+        let commit_deadline = now
+            .checked_add(commit_window)
+            .ok_or(BenchError::MathOverflow)?;
+        let reveal_deadline = commit_deadline
+            .checked_add(reveal_window)
+            .ok_or(BenchError::MathOverflow)?;
+
+        let docket_id = docket.docket_id;
+        let bench_revision = ctx.accounts.bench.current_revision;
+        // Escrow not yet spoken for becomes this round's reward budget, so an
+        // appeal deposit funds the appeal panel and cannot be paid out twice.
+        let reward_budget = docket.unbudgeted_lamports;
+
+        let panel = &mut ctx.accounts.panel;
+        panel.docket_id = docket_id;
+        panel.round = round;
+        panel.bench_revision = bench_revision;
+        panel.panel_size = panel_size;
+        panel.committed = 0;
+        panel.revealed = 0;
+        panel.commit_deadline = commit_deadline;
+        panel.reveal_deadline = reveal_deadline;
+        panel.reward_budget = reward_budget;
+        panel.opened_at = now;
+        panel.tally = Vec::new();
+        panel.reason_tally = [0u8; 3];
+        panel.fingerprint_chain = [0u8; 32];
+        panel.closed = false;
+        panel.bump = ctx.bumps.panel;
+
+        let docket = &mut ctx.accounts.docket;
+        docket.unbudgeted_lamports = 0;
+        docket.last_panel_size = panel_size;
+        docket.status = DocketStatus::UnderReview;
+
+        emit!(RoundOpened {
+            docket_id,
+            round,
+            panel_size,
+            bench_revision,
+            commit_deadline,
+            reveal_deadline,
+        });
+        Ok(())
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -317,5 +401,28 @@ pub struct FileDocket<'info> {
         bump
     )]
     pub docket: Account<'info, Docket>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct OpenRound<'info> {
+    #[account(mut)]
+    pub authority: Signer<'info>,
+    #[account(seeds = [b"bench"], bump = bench.bump, has_one = authority)]
+    pub bench: Account<'info, Bench>,
+    #[account(
+        mut,
+        seeds = [b"docket", docket.docket_id.to_le_bytes().as_ref()],
+        bump = docket.bump
+    )]
+    pub docket: Account<'info, Docket>,
+    #[account(
+        init,
+        payer = authority,
+        space = 8 + Panel::INIT_SPACE,
+        seeds = [b"panel", docket.docket_id.to_le_bytes().as_ref(), &[docket.round]],
+        bump
+    )]
+    pub panel: Account<'info, Panel>,
     pub system_program: Program<'info, System>,
 }

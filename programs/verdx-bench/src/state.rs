@@ -21,6 +21,12 @@ pub const BPS_DENOMINATOR: u64 = 10_000;
 /// Longest dispute-class tag. Matches `dockets.dispute_class` in the archive.
 pub const MAX_DISPUTE_CLASS_LEN: usize = 32;
 
+/// Commit and reveal windows, in seconds. The lower bound stops an operator
+/// from opening a window nobody can physically answer; the upper bound stops a
+/// docket from being parked open forever with the filer's deposit inside.
+pub const MIN_PHASE_WINDOW: i64 = 5;
+pub const MAX_PHASE_WINDOW: i64 = 7 * 24 * 60 * 60;
+
 // ---------------------------------------------------------------------------
 // Vocabulary
 // ---------------------------------------------------------------------------
@@ -291,4 +297,67 @@ pub struct Docket {
     pub filed_at: i64,
     pub sealed_at: i64,
     pub bump: u8,
+}
+
+/// One hearing of one docket: the commit-reveal window and the running tally.
+///
+/// `composition_commitment` is the operator's own pre-commitment. The roster,
+/// prompt template and a salt are hashed and published here *before* any model
+/// is called, and the preimage is revealed at seal time. Running a panel,
+/// reading the result, and then choosing a favourable composition is therefore
+/// not merely against policy -- it fails a hash check.
+#[account]
+#[derive(InitSpace)]
+pub struct Panel {
+    pub docket_id: u64,
+    pub round: u8,
+    pub bench_revision: u32,
+    pub panel_size: u8,
+    pub committed: u8,
+    pub revealed: u8,
+    pub commit_deadline: i64,
+    pub reveal_deadline: i64,
+    /// Escrow assigned to this round, from which juror rewards are paid.
+    pub reward_budget: u64,
+    pub opened_at: i64,
+    /// Votes grouped by outcome value. Bounded by the panel cap, so it can
+    /// never grow past its allocated space.
+    #[max_len(MAX_PANEL_SIZE)]
+    pub tally: Vec<OutcomeTally>,
+    /// Reasons given by jurors who voted `Unadjudicable`, indexed by
+    /// `UnadjudicableReason::index`.
+    pub reason_tally: [u8; 3],
+    /// Running hash over every revealed model fingerprint, in reveal order.
+    /// Accumulated as reveals arrive so sealing needs no extra accounts, and
+    /// the reveal events carry the order a verifier replays.
+    pub fingerprint_chain: [u8; 32],
+    /// Set by `seal_ruling` or by either dismissal path. A closed round accepts
+    /// no further commits, reveals or seals.
+    pub closed: bool,
+    pub bump: u8,
+}
+
+impl Panel {
+    /// Smallest number of reveals that can carry a decision: a strict majority
+    /// of the seated panel. Below this the round is not decided by a thin
+    /// margin, it is not decided at all.
+    pub fn quorum(&self) -> u8 {
+        self.panel_size / 2 + 1
+    }
+
+    /// Add one vote to its bucket, creating the bucket if this outcome is new.
+    pub fn record_vote(&mut self, outcome: Outcome) -> Result<()> {
+        for entry in self.tally.iter_mut() {
+            if entry.outcome == outcome {
+                entry.votes = entry.votes.checked_add(1).ok_or(BenchError::MathOverflow)?;
+                return Ok(());
+            }
+        }
+        require!(
+            self.tally.len() < MAX_PANEL_SIZE as usize,
+            BenchError::TallyFull
+        );
+        self.tally.push(OutcomeTally { outcome, votes: 1 });
+        Ok(())
+    }
 }

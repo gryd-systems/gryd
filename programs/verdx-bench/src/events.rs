@@ -12,6 +12,17 @@ pub struct DocketFiled {
     pub filed_at: i64,
 }
 
+/// A hearing opened. Emitted before any model runs.
+#[event]
+pub struct RoundOpened {
+    pub docket_id: u64,
+    pub round: u8,
+    pub panel_size: u8,
+    pub bench_revision: u32,
+    pub commit_deadline: i64,
+    pub reveal_deadline: i64,
+}
+
 #[event]
 pub struct BenchRevisionActivated {
     pub revision: u32,
