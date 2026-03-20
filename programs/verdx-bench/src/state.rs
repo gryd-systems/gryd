@@ -27,6 +27,11 @@ pub const MAX_DISPUTE_CLASS_LEN: usize = 32;
 pub const MIN_PHASE_WINDOW: i64 = 5;
 pub const MAX_PHASE_WINDOW: i64 = 7 * 24 * 60 * 60;
 
+/// Domain tags. Prefixed into every hash so a preimage built for one purpose
+/// can never be replayed as the other.
+pub const OPINION_DOMAIN: &[u8] = b"verdx:opinion:v1";
+pub const COMPOSITION_DOMAIN: &[u8] = b"verdx:composition:v1";
+
 // ---------------------------------------------------------------------------
 // Vocabulary
 // ---------------------------------------------------------------------------
@@ -360,4 +365,44 @@ impl Panel {
         self.tally.push(OutcomeTally { outcome, votes: 1 });
         Ok(())
     }
+}
+
+/// One panel member's opinion on one round.
+///
+/// This account is created at commit time and is never closed. Losing opinions
+/// stay on chain with their own rationale hash and model fingerprint: keeping
+/// the minority rather than discarding it is the point of the archive, because
+/// a panel that never disagrees is not a panel that is right, it is a panel
+/// whose members are not separate.
+///
+/// `model_fingerprint` is a statistical attribution record, not a
+/// cryptographic proof of origin. It is committed because roster drift is worth
+/// auditing, not because it proves which model wrote the text.
+#[account]
+#[derive(InitSpace)]
+pub struct JurorOpinion {
+    pub docket_id: u64,
+    pub round: u8,
+    pub juror: Pubkey,
+    pub commitment: [u8; 32],
+    pub committed_at: i64,
+    pub bond_lamports: u64,
+    pub revealed: bool,
+    pub revealed_at: i64,
+    pub outcome: Outcome,
+    pub reason: Option<UnadjudicableReason>,
+    pub rationale_hash: [u8; 32],
+    pub model_fingerprint: [u8; 32],
+    /// Set by `mark_dissent` once the round is sealed. The program compares
+    /// this opinion to the sealed outcome itself; no caller asserts it.
+    pub is_dissent: bool,
+    /// Whether `is_dissent` has been computed. Distinguishes "not a dissent"
+    /// from "not yet checked", which are the same `false` otherwise.
+    pub dissent_marked: bool,
+    pub slashed: bool,
+    /// Bond returned or forfeited.
+    pub bond_settled: bool,
+    /// Reward pulled.
+    pub reward_claimed: bool,
+    pub bump: u8,
 }

@@ -24,6 +24,15 @@ pub struct RoundOpened {
 }
 
 #[event]
+pub struct OpinionCommitted {
+    pub docket_id: u64,
+    pub round: u8,
+    pub juror: Pubkey,
+    pub commitment: [u8; 32],
+    pub committed_at: i64,
+}
+
+#[event]
 pub struct BenchRevisionActivated {
     pub revision: u32,
     pub roster_hash: [u8; 32],

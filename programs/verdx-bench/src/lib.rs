@@ -1,4 +1,5 @@
 use anchor_lang::prelude::*;
+use anchor_lang::solana_program::hash::hashv;
 
 pub mod errors;
 pub mod events;
@@ -21,6 +22,55 @@ declare_id!("Y52J7kJcqph4PxWyru5W4eqb9pJw8FdMHxsWVM3xhLW");
 // Nothing in this program claims a ruling is correct. Rulings are produced by
 // models with no human review layer, and they are the output of an agreed
 // arbitration tool, not a court decision and not legal advice.
+
+// ---------------------------------------------------------------------------
+// Hashing
+// ---------------------------------------------------------------------------
+
+/// Wire form of a verdict, as it appears inside a commitment preimage.
+///
+/// Four bytes: label tag, claimant share little-endian, reason tag. The reason
+/// is part of the committed value so a juror cannot reveal the same label with
+/// a reason chosen after seeing which way the panel went.
+fn verdict_preimage(outcome: &Outcome, reason: Option<UnadjudicableReason>) -> [u8; 4] {
+    let bps = outcome.claimant_bps.to_le_bytes();
+    [
+        outcome.kind.tag(),
+        bps[0],
+        bps[1],
+        reason.map_or(0, |r| r.tag()),
+    ]
+}
+
+/// The commitment a juror publishes before revealing anything.
+///
+/// Binds verdict, rationale, model fingerprint, salt and juror identity, then
+/// pins the whole thing to one docket and one round. Without that pin, a
+/// commitment published for round 0 could be replayed verbatim into an appeal
+/// round, which would let a juror pre-commit to a position before the appeal
+/// panel even existed.
+pub fn opinion_commitment(
+    docket_id: u64,
+    round: u8,
+    juror: &Pubkey,
+    outcome: &Outcome,
+    reason: Option<UnadjudicableReason>,
+    rationale_hash: &[u8; 32],
+    model_fingerprint: &[u8; 32],
+    salt: &[u8; 32],
+) -> [u8; 32] {
+    hashv(&[
+        OPINION_DOMAIN,
+        &verdict_preimage(outcome, reason),
+        rationale_hash,
+        model_fingerprint,
+        salt,
+        juror.as_ref(),
+        &docket_id.to_le_bytes(),
+        &[round],
+    ])
+    .to_bytes()
+}
 
 // ---------------------------------------------------------------------------
 // Program
@@ -310,6 +360,81 @@ pub mod verdx_bench {
         });
         Ok(())
     }
+
+    /// Publish a sealed opinion.
+    ///
+    /// The commitment is opaque, so jurors deliberating in the same round learn
+    /// nothing from each other -- which is the only independence property this
+    /// program can actually enforce. It does not make the models independent of
+    /// one another; correlated error across models is not something any amount
+    /// of protocol design removes.
+    pub fn commit_opinion(ctx: Context<CommitOpinion>, commitment: [u8; 32]) -> Result<()> {
+        require!(ctx.accounts.juror_record.active, BenchError::JurorNotActive);
+
+        let panel = &ctx.accounts.panel;
+        require!(!panel.closed, BenchError::RoundClosed);
+        let now = Clock::get()?.unix_timestamp;
+        require!(now <= panel.commit_deadline, BenchError::CommitWindowClosed);
+        require_gt!(panel.panel_size, panel.committed, BenchError::PanelFull);
+
+        let bond = ctx.accounts.bench.juror_bond_lamports;
+        if bond > 0 {
+            anchor_lang::system_program::transfer(
+                CpiContext::new(
+                    ctx.accounts.system_program.to_account_info(),
+                    anchor_lang::system_program::Transfer {
+                        from: ctx.accounts.juror.to_account_info(),
+                        to: ctx.accounts.opinion.to_account_info(),
+                    },
+                ),
+                bond,
+            )?;
+        }
+
+        let docket_id = ctx.accounts.docket.docket_id;
+        let round = ctx.accounts.docket.round;
+
+        let opinion = &mut ctx.accounts.opinion;
+        opinion.docket_id = docket_id;
+        opinion.round = round;
+        opinion.juror = ctx.accounts.juror.key();
+        opinion.commitment = commitment;
+        opinion.committed_at = now;
+        opinion.bond_lamports = bond;
+        opinion.revealed = false;
+        opinion.revealed_at = 0;
+        opinion.outcome = Outcome::unadjudicable();
+        opinion.reason = None;
+        opinion.rationale_hash = [0u8; 32];
+        opinion.model_fingerprint = [0u8; 32];
+        opinion.is_dissent = false;
+        opinion.dissent_marked = false;
+        opinion.slashed = false;
+        opinion.bond_settled = false;
+        opinion.reward_claimed = false;
+        opinion.bump = ctx.bumps.opinion;
+
+        let panel = &mut ctx.accounts.panel;
+        panel.committed = panel
+            .committed
+            .checked_add(1)
+            .ok_or(BenchError::MathOverflow)?;
+
+        let juror_record = &mut ctx.accounts.juror_record;
+        juror_record.commits = juror_record
+            .commits
+            .checked_add(1)
+            .ok_or(BenchError::MathOverflow)?;
+
+        emit!(OpinionCommitted {
+            docket_id,
+            round,
+            juror: ctx.accounts.juror.key(),
+            commitment,
+            committed_at: now,
+        });
+        Ok(())
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -424,5 +549,44 @@ pub struct OpenRound<'info> {
         bump
     )]
     pub panel: Account<'info, Panel>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct CommitOpinion<'info> {
+    #[account(mut)]
+    pub juror: Signer<'info>,
+    #[account(seeds = [b"bench"], bump = bench.bump)]
+    pub bench: Account<'info, Bench>,
+    #[account(
+        seeds = [b"docket", docket.docket_id.to_le_bytes().as_ref()],
+        bump = docket.bump
+    )]
+    pub docket: Account<'info, Docket>,
+    #[account(
+        mut,
+        seeds = [b"panel", docket.docket_id.to_le_bytes().as_ref(), &[docket.round]],
+        bump = panel.bump
+    )]
+    pub panel: Account<'info, Panel>,
+    #[account(
+        mut,
+        seeds = [b"juror", juror.key().as_ref()],
+        bump = juror_record.bump
+    )]
+    pub juror_record: Account<'info, Juror>,
+    #[account(
+        init,
+        payer = juror,
+        space = 8 + JurorOpinion::INIT_SPACE,
+        seeds = [
+            b"opinion",
+            docket.docket_id.to_le_bytes().as_ref(),
+            &[docket.round],
+            juror.key().as_ref()
+        ],
+        bump
+    )]
+    pub opinion: Account<'info, JurorOpinion>,
     pub system_program: Program<'info, System>,
 }

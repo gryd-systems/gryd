@@ -27,6 +27,16 @@ pub enum BenchError {
     InvalidDocketStatus,
     #[msg("Round index does not match the docket's current round")]
     RoundMismatch,
+    #[msg("This round is already closed")]
+    RoundClosed,
+
+    // --- commit and reveal ---
+    #[msg("Juror is not active on the bench")]
+    JurorNotActive,
+    #[msg("The panel for this round is already full")]
+    PanelFull,
+    #[msg("The commit window has closed")]
+    CommitWindowClosed,
     #[msg("A claimant share may only be set on a Split verdict")]
     BpsOnNonSplitVerdict,
     #[msg("An Unadjudicable verdict must state why")]
