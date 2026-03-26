@@ -1,4 +1,7 @@
 use anchor_lang::prelude::*;
+
+use crate::state::{Outcome, UnadjudicableReason};
+
 /// A dispute entered the docket.
 #[event]
 pub struct DocketFiled {
@@ -30,6 +33,18 @@ pub struct OpinionCommitted {
     pub juror: Pubkey,
     pub commitment: [u8; 32],
     pub committed_at: i64,
+}
+
+#[event]
+pub struct OpinionRevealed {
+    pub docket_id: u64,
+    pub round: u8,
+    pub juror: Pubkey,
+    pub outcome: Outcome,
+    pub reason: Option<UnadjudicableReason>,
+    pub rationale_hash: [u8; 32],
+    pub model_fingerprint: [u8; 32],
+    pub revealed_at: i64,
 }
 
 #[event]

@@ -435,6 +435,106 @@ pub mod verdx_bench {
         });
         Ok(())
     }
+
+    /// Reveal an opinion. The program recomputes the commitment from the
+    /// revealed values and refuses anything that does not reproduce it.
+    ///
+    /// Reveals only open once the commit phase is over -- either its deadline
+    /// passed, or every seat is filled so no further commitment is possible.
+    /// Without that rule a late juror could read a revealed vote and commit to
+    /// the same position, and the commitment scheme would be decorative.
+    pub fn reveal_opinion(
+        ctx: Context<RevealOpinion>,
+        verdict_kind: VerdictKind,
+        claimant_bps: u16,
+        reason: Option<UnadjudicableReason>,
+        rationale_hash: [u8; 32],
+        model_fingerprint: [u8; 32],
+        salt: [u8; 32],
+    ) -> Result<()> {
+        let panel = &ctx.accounts.panel;
+        require!(!panel.closed, BenchError::RoundClosed);
+        require!(
+            !ctx.accounts.opinion.revealed,
+            BenchError::AlreadyRevealed
+        );
+
+        let now = Clock::get()?.unix_timestamp;
+        let commit_phase_over = now > panel.commit_deadline || panel.committed >= panel.panel_size;
+        require!(commit_phase_over, BenchError::CommitWindowOpen);
+        require!(now <= panel.reveal_deadline, BenchError::RevealWindowClosed);
+
+        // Checked against the raw argument, before normalisation. `Outcome::new`
+        // zeroes a share on a non-split label as defence in depth, and that would
+        // otherwise swallow a caller error rather than report it.
+        if !matches!(verdict_kind, VerdictKind::Split) {
+            require!(claimant_bps == 0, BenchError::BpsOnNonSplitVerdict);
+        }
+        let outcome = Outcome::new(verdict_kind, claimant_bps);
+        outcome.validate(reason)?;
+
+        let opinion = &ctx.accounts.opinion;
+        let expected = opinion_commitment(
+            opinion.docket_id,
+            opinion.round,
+            &opinion.juror,
+            &outcome,
+            reason,
+            &rationale_hash,
+            &model_fingerprint,
+            &salt,
+        );
+        require!(
+            expected == opinion.commitment,
+            BenchError::CommitmentMismatch
+        );
+
+        let docket_id = opinion.docket_id;
+        let round = opinion.round;
+        let juror = opinion.juror;
+
+        let opinion = &mut ctx.accounts.opinion;
+        opinion.revealed = true;
+        opinion.revealed_at = now;
+        opinion.outcome = outcome;
+        opinion.reason = reason;
+        opinion.rationale_hash = rationale_hash;
+        opinion.model_fingerprint = model_fingerprint;
+
+        let panel = &mut ctx.accounts.panel;
+        panel.revealed = panel
+            .revealed
+            .checked_add(1)
+            .ok_or(BenchError::MathOverflow)?;
+        panel.record_vote(outcome)?;
+        if let Some(reason) = reason {
+            let slot = &mut panel.reason_tally[reason.index()];
+            *slot = slot.checked_add(1).ok_or(BenchError::MathOverflow)?;
+        }
+        // Running hash chain over the fingerprints in reveal order. Committing
+        // to the sequence needs no extra accounts at seal time, and the reveal
+        // events carry the order a verifier replays.
+        panel.fingerprint_chain =
+            hashv(&[&panel.fingerprint_chain, &model_fingerprint, juror.as_ref()]).to_bytes();
+
+        let juror_record = &mut ctx.accounts.juror_record;
+        juror_record.reveals = juror_record
+            .reveals
+            .checked_add(1)
+            .ok_or(BenchError::MathOverflow)?;
+
+        emit!(OpinionRevealed {
+            docket_id,
+            round,
+            juror,
+            outcome,
+            reason,
+            rationale_hash,
+            model_fingerprint,
+            revealed_at: now,
+        });
+        Ok(())
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -589,4 +689,33 @@ pub struct CommitOpinion<'info> {
     )]
     pub opinion: Account<'info, JurorOpinion>,
     pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct RevealOpinion<'info> {
+    pub juror: Signer<'info>,
+    #[account(
+        mut,
+        seeds = [
+            b"opinion",
+            opinion.docket_id.to_le_bytes().as_ref(),
+            &[opinion.round],
+            juror.key().as_ref()
+        ],
+        bump = opinion.bump,
+        constraint = opinion.juror == juror.key() @ BenchError::ForeignOpinionAccount
+    )]
+    pub opinion: Account<'info, JurorOpinion>,
+    #[account(
+        mut,
+        seeds = [b"panel", opinion.docket_id.to_le_bytes().as_ref(), &[opinion.round]],
+        bump = panel.bump
+    )]
+    pub panel: Account<'info, Panel>,
+    #[account(
+        mut,
+        seeds = [b"juror", juror.key().as_ref()],
+        bump = juror_record.bump
+    )]
+    pub juror_record: Account<'info, Juror>,
 }

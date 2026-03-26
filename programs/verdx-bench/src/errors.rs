@@ -37,6 +37,14 @@ pub enum BenchError {
     PanelFull,
     #[msg("The commit window has closed")]
     CommitWindowClosed,
+    #[msg("The commit window is still open; reveals start after it closes")]
+    CommitWindowOpen,
+    #[msg("The reveal window has closed")]
+    RevealWindowClosed,
+    #[msg("This opinion has already been revealed")]
+    AlreadyRevealed,
+    #[msg("Revealed opinion does not match the published commitment")]
+    CommitmentMismatch,
     #[msg("A claimant share may only be set on a Split verdict")]
     BpsOnNonSplitVerdict,
     #[msg("An Unadjudicable verdict must state why")]
@@ -45,4 +53,10 @@ pub enum BenchError {
     ReasonOnDecidedVerdict,
     #[msg("The tally has no room for another distinct outcome")]
     TallyFull,
+    #[msg("Opinion accounts must be supplied in ascending juror order, with no repeats")]
+    OpinionsOutOfOrder,
+    #[msg("Opinion account does not belong to this docket round")]
+    ForeignOpinionAccount,
+    #[msg("The supplied opinion accounts do not cover every revealed juror")]
+    IncompleteOpinionSet,
 }
