@@ -73,6 +73,110 @@ pub fn opinion_commitment(
 }
 
 // ---------------------------------------------------------------------------
+// Deciding a round
+// ---------------------------------------------------------------------------
+
+struct Decision {
+    outcome: Outcome,
+    reason: Option<UnadjudicableReason>,
+    no_majority: bool,
+    dissent_count: u8,
+    consensus_bps: u16,
+}
+
+/// Turn a round's tally into an outcome.
+///
+/// A decision requires a strict majority of the revealed opinions and a single
+/// largest bucket. A tie, or a plurality that falls short of a majority, is
+/// reported as `Unadjudicable` rather than resolved by any tie-break: picking
+/// the lower docket id, the earliest reveal, or the claimant's side would all
+/// invent a winner the panel never produced. "The panel did not converge" is a
+/// real result and this program is willing to publish it.
+fn decide(panel: &Panel) -> Result<Decision> {
+    let revealed = panel.revealed;
+    require_gt!(revealed, 0, BenchError::NoRevealedOpinions);
+
+    let mut top_votes: u8 = 0;
+    let mut top_outcome = Outcome::unadjudicable();
+    let mut tied = false;
+    for entry in panel.tally.iter() {
+        if entry.votes > top_votes {
+            top_votes = entry.votes;
+            top_outcome = entry.outcome;
+            tied = false;
+        } else if entry.votes == top_votes {
+            tied = true;
+        }
+    }
+
+    // Strict majority of those who actually spoke.
+    let majority_threshold = revealed / 2 + 1;
+    let converged = !tied && top_votes >= majority_threshold;
+
+    // Floored, matching the archive's majority-share definition exactly so the
+    // two never disagree by a rounding step.
+    let consensus_bps = (u64::from(top_votes)
+        .checked_mul(BPS_DENOMINATOR)
+        .ok_or(BenchError::MathOverflow)?
+        / u64::from(revealed)) as u16;
+
+    // Everyone outside the largest bloc. When the panel did not converge there
+    // is no majority to be outside of, and this is the count of jurors who did
+    // not join the largest bloc -- reported as such, not as a mandate.
+    let dissent_count = revealed
+        .checked_sub(top_votes)
+        .ok_or(BenchError::MathOverflow)?;
+
+    if converged {
+        let reason = if matches!(top_outcome.kind, VerdictKind::Unadjudicable) {
+            Some(dominant_reason(&panel.reason_tally))
+        } else {
+            None
+        };
+        Ok(Decision {
+            outcome: top_outcome,
+            reason,
+            no_majority: false,
+            dissent_count,
+            consensus_bps,
+        })
+    } else {
+        Ok(Decision {
+            outcome: Outcome::unadjudicable(),
+            reason: Some(UnadjudicableReason::AmbiguousStandard),
+            no_majority: true,
+            dissent_count,
+            consensus_bps,
+        })
+    }
+}
+
+/// Which reason a majority of unadjudicable voters gave.
+///
+/// A tie resolves to `AmbiguousStandard`, which is not an arbitrary pick: when
+/// the panel agrees the case cannot be decided but splits on why, what it has
+/// actually established is that the judging standard did not determine an
+/// answer. That is the literal meaning of this reason.
+fn dominant_reason(reason_tally: &[u8; 3]) -> UnadjudicableReason {
+    let mut best: u8 = 0;
+    let mut best_index: usize = UnadjudicableReason::AmbiguousStandard.index();
+    let mut tied = false;
+    for (index, votes) in reason_tally.iter().enumerate() {
+        if *votes > best {
+            best = *votes;
+            best_index = index;
+            tied = false;
+        } else if *votes == best && best > 0 {
+            tied = true;
+        }
+    }
+    if best == 0 || tied {
+        return UnadjudicableReason::AmbiguousStandard;
+    }
+    UnadjudicableReason::from_index(best_index).unwrap_or(UnadjudicableReason::AmbiguousStandard)
+}
+
+// ---------------------------------------------------------------------------
 // Program
 // ---------------------------------------------------------------------------
 

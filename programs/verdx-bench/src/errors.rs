@@ -53,6 +53,8 @@ pub enum BenchError {
     ReasonOnDecidedVerdict,
     #[msg("The tally has no room for another distinct outcome")]
     TallyFull,
+    #[msg("No opinions were revealed for this round")]
+    NoRevealedOpinions,
     #[msg("Opinion accounts must be supplied in ascending juror order, with no repeats")]
     OpinionsOutOfOrder,
     #[msg("Opinion account does not belong to this docket round")]
