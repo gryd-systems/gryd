@@ -639,6 +639,128 @@ pub mod verdx_bench {
         });
         Ok(())
     }
+
+    /// Seal the round.
+    ///
+    /// Writes the verdict, the ruling and rationale hashes, the evidence and
+    /// criteria the case was decided on, and the roster that produced it.
+    /// There is no instruction that edits a `Ruling` afterwards. A correction
+    /// is a new round through the appeal path, which leaves the original
+    /// standing and readable beside its replacement.
+    pub fn seal_ruling(
+        ctx: Context<SealRuling>,
+        ruling_text_hash: [u8; 32],
+        rationale_hash: [u8; 32],
+        roster_hash: [u8; 32],
+        prompt_template_hash: [u8; 32],
+    ) -> Result<()> {
+        let panel = &ctx.accounts.panel;
+        require!(!panel.closed, BenchError::RoundClosed);
+
+        let now = Clock::get()?.unix_timestamp;
+        // Seal once the reveal window closes, or as soon as everyone who
+        // committed has spoken -- nothing further can arrive in that case.
+        let reveal_phase_over = now > panel.reveal_deadline || panel.revealed >= panel.committed;
+        require!(reveal_phase_over, BenchError::RoundStillOpen);
+        require_gte!(panel.revealed, panel.quorum(), BenchError::QuorumNotMet);
+
+        let decision = decide(panel)?;
+        let evidence_hash = ctx.accounts.docket.evidence_hash;
+        let criteria_hash = ctx.accounts.docket.criteria_hash;
+        let docket_id = panel.docket_id;
+        let round = panel.round;
+        let panel_size = panel.panel_size;
+        let revealed_count = panel.revealed;
+        let bench_revision = panel.bench_revision;
+        let panel_fingerprint = panel.fingerprint_chain;
+
+        // Reward pool for this round, then an equal share per juror who spoke.
+        // Dissenters are paid exactly like the majority: paying only the
+        // winning side prices honest disagreement and the panel learns to
+        // converge for money rather than for reasons.
+        let reward_pool = panel
+            .reward_budget
+            .checked_mul(u64::from(ctx.accounts.bench.juror_reward_bps))
+            .ok_or(BenchError::MathOverflow)?
+            / BPS_DENOMINATOR;
+        let reward_per_juror = reward_pool / u64::from(revealed_count);
+
+        let ruling = &mut ctx.accounts.ruling;
+        ruling.docket_id = docket_id;
+        ruling.round = round;
+        ruling.verdict_kind = decision.outcome.kind;
+        ruling.claimant_bps = decision.outcome.claimant_bps;
+        ruling.unadjudicable_reason = decision.reason;
+        ruling.no_majority = decision.no_majority;
+        ruling.ruling_text_hash = ruling_text_hash;
+        ruling.rationale_hash = rationale_hash;
+        ruling.evidence_hash = evidence_hash;
+        ruling.criteria_hash = criteria_hash;
+        ruling.roster_hash = roster_hash;
+        ruling.prompt_template_hash = prompt_template_hash;
+        ruling.panel_fingerprint = panel_fingerprint;
+        ruling.bench_revision = bench_revision;
+        ruling.panel_size = panel_size;
+        ruling.revealed_count = revealed_count;
+        ruling.dissent_count = decision.dissent_count;
+        ruling.consensus_bps = decision.consensus_bps;
+        ruling.reward_per_juror = reward_per_juror;
+        ruling.rewards_claimed = 0;
+        ruling.residue_swept = false;
+        ruling.sealed_at = now;
+        ruling.sealed_by = ctx.accounts.authority.key();
+        ruling.bump = ctx.bumps.ruling;
+
+        let panel = &mut ctx.accounts.panel;
+        panel.closed = true;
+
+        let docket = &mut ctx.accounts.docket;
+        docket.status = DocketStatus::Sealed;
+        docket.sealed_round = round;
+        docket.sealed_at = now;
+
+        let bench = &mut ctx.accounts.bench;
+        // Case-unit counters move once per docket; an appeal re-seals the same
+        // case and must not be counted as a second case.
+        if round == 0 {
+            bench.total_sealed = bench
+                .total_sealed
+                .checked_add(1)
+                .ok_or(BenchError::MathOverflow)?;
+            if decision.dissent_count > 0 {
+                bench.total_dissenting_cases = bench
+                    .total_dissenting_cases
+                    .checked_add(1)
+                    .ok_or(BenchError::MathOverflow)?;
+            }
+        }
+        // Vote-unit counters move on every round, because every round produces
+        // real opinions. These are different denominators from the above.
+        bench.total_opinions = bench
+            .total_opinions
+            .checked_add(u64::from(revealed_count))
+            .ok_or(BenchError::MathOverflow)?;
+
+        emit!(RulingSealed {
+            docket_id,
+            round,
+            outcome: decision.outcome,
+            unadjudicable_reason: decision.reason,
+            no_majority: decision.no_majority,
+            ruling_text_hash,
+            rationale_hash,
+            evidence_hash,
+            roster_hash,
+            panel_fingerprint,
+            bench_revision,
+            panel_size,
+            revealed_count,
+            dissent_count: decision.dissent_count,
+            consensus_bps: decision.consensus_bps,
+            sealed_at: now,
+        });
+        Ok(())
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -822,4 +944,35 @@ pub struct RevealOpinion<'info> {
         bump = juror_record.bump
     )]
     pub juror_record: Account<'info, Juror>,
+}
+
+#[derive(Accounts)]
+pub struct SealRuling<'info> {
+    #[account(mut)]
+    pub authority: Signer<'info>,
+    #[account(mut, seeds = [b"bench"], bump = bench.bump, has_one = authority)]
+    pub bench: Account<'info, Bench>,
+    #[account(
+        mut,
+        seeds = [b"docket", docket.docket_id.to_le_bytes().as_ref()],
+        bump = docket.bump
+    )]
+    pub docket: Account<'info, Docket>,
+    #[account(
+        mut,
+        seeds = [b"panel", docket.docket_id.to_le_bytes().as_ref(), &[docket.round]],
+        bump = panel.bump
+    )]
+    pub panel: Account<'info, Panel>,
+    // `init` is what makes a seal final: sealing the same round twice fails on
+    // "account already in use" rather than quietly overwriting a ruling.
+    #[account(
+        init,
+        payer = authority,
+        space = 8 + Ruling::INIT_SPACE,
+        seeds = [b"ruling", docket.docket_id.to_le_bytes().as_ref(), &[docket.round]],
+        bump
+    )]
+    pub ruling: Account<'info, Ruling>,
+    pub system_program: Program<'info, System>,
 }

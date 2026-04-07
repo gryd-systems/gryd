@@ -47,6 +47,27 @@ pub struct OpinionRevealed {
     pub revealed_at: i64,
 }
 
+/// A ruling was sealed. The indexer builds the archive from this.
+#[event]
+pub struct RulingSealed {
+    pub docket_id: u64,
+    pub round: u8,
+    pub outcome: Outcome,
+    pub unadjudicable_reason: Option<UnadjudicableReason>,
+    pub no_majority: bool,
+    pub ruling_text_hash: [u8; 32],
+    pub rationale_hash: [u8; 32],
+    pub evidence_hash: [u8; 32],
+    pub roster_hash: [u8; 32],
+    pub panel_fingerprint: [u8; 32],
+    pub bench_revision: u32,
+    pub panel_size: u8,
+    pub revealed_count: u8,
+    pub dissent_count: u8,
+    pub consensus_bps: u16,
+    pub sealed_at: i64,
+}
+
 #[event]
 pub struct BenchRevisionActivated {
     pub revision: u32,

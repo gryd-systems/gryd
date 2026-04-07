@@ -406,3 +406,46 @@ pub struct JurorOpinion {
     pub reward_claimed: bool,
     pub bump: u8,
 }
+
+/// A sealed decision on one round of one docket.
+///
+/// One `Ruling` per round, and nothing in this program mutates the verdict
+/// fields after creation. A correction is a new round through the appeal path,
+/// which leaves the original ruling standing and readable beside it. That is
+/// the whole reason there is no `amend_ruling` instruction.
+#[account]
+#[derive(InitSpace)]
+pub struct Ruling {
+    pub docket_id: u64,
+    pub round: u8,
+    pub verdict_kind: VerdictKind,
+    pub claimant_bps: u16,
+    pub unadjudicable_reason: Option<UnadjudicableReason>,
+    /// True when the label is `Unadjudicable` because the panel did not
+    /// converge, rather than because the panel decided the case could not be
+    /// judged. Two very different facts that share one label, kept apart.
+    pub no_majority: bool,
+    pub ruling_text_hash: [u8; 32],
+    pub rationale_hash: [u8; 32],
+    /// Copied from the docket at seal time. A reader holding only this account
+    /// can still check the evidence bundle it was decided on.
+    pub evidence_hash: [u8; 32],
+    pub criteria_hash: [u8; 32],
+    /// Revealed preimage components of the panel's pre-commitment.
+    pub roster_hash: [u8; 32],
+    pub prompt_template_hash: [u8; 32],
+    /// Hash over every revealed juror fingerprint, in ascending juror order.
+    pub panel_fingerprint: [u8; 32],
+    pub bench_revision: u32,
+    pub panel_size: u8,
+    pub revealed_count: u8,
+    pub dissent_count: u8,
+    /// Majority share of the revealed panel, in basis points, floored.
+    pub consensus_bps: u16,
+    pub reward_per_juror: u64,
+    pub rewards_claimed: u8,
+    pub residue_swept: bool,
+    pub sealed_at: i64,
+    pub sealed_by: Pubkey,
+    pub bump: u8,
+}

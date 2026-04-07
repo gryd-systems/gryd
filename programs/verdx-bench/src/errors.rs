@@ -29,6 +29,8 @@ pub enum BenchError {
     RoundMismatch,
     #[msg("This round is already closed")]
     RoundClosed,
+    #[msg("This round is still open")]
+    RoundStillOpen,
 
     // --- commit and reveal ---
     #[msg("Juror is not active on the bench")]
@@ -53,6 +55,10 @@ pub enum BenchError {
     ReasonOnDecidedVerdict,
     #[msg("The tally has no room for another distinct outcome")]
     TallyFull,
+
+    // --- sealing ---
+    #[msg("Too few jurors revealed to carry a decision")]
+    QuorumNotMet,
     #[msg("No opinions were revealed for this round")]
     NoRevealedOpinions,
     #[msg("Opinion accounts must be supplied in ascending juror order, with no repeats")]
