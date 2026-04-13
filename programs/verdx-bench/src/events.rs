@@ -68,6 +68,23 @@ pub struct RulingSealed {
     pub sealed_at: i64,
 }
 
+/// One minority opinion, emitted separately from the seal.
+///
+/// The dissent already lives in its `JurorOpinion` account; this event exists
+/// so an indexer that follows logs rather than scanning accounts still records
+/// every minority position without having to be told to go looking for it.
+#[event]
+pub struct DissentRecorded {
+    pub docket_id: u64,
+    pub round: u8,
+    pub juror: Pubkey,
+    pub outcome: Outcome,
+    pub reason: Option<UnadjudicableReason>,
+    pub rationale_hash: [u8; 32],
+    pub model_fingerprint: [u8; 32],
+    pub majority_outcome: Outcome,
+}
+
 #[event]
 pub struct BenchRevisionActivated {
     pub revision: u32,

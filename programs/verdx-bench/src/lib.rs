@@ -761,6 +761,66 @@ pub mod verdx_bench {
         });
         Ok(())
     }
+
+    /// Flag one revealed opinion as a minority position.
+    ///
+    /// Permissionless and deterministic: the program compares the opinion to
+    /// the sealed outcome itself, so no caller gets to assert who dissented.
+    /// The opinion account already holds the dissent; this materialises the
+    /// flag and the per-juror counter that the roster statistics read.
+    pub fn mark_dissent(ctx: Context<MarkDissent>) -> Result<()> {
+        let opinion = &ctx.accounts.opinion;
+        require!(opinion.revealed, BenchError::NotRevealed);
+        require!(!opinion.dissent_marked, BenchError::AlreadyMarked);
+
+        let ruling = &ctx.accounts.ruling;
+        let majority_outcome = Outcome {
+            kind: ruling.verdict_kind,
+            claimant_bps: ruling.claimant_bps,
+        };
+        // A round that never converged has no majority to be outside of, so
+        // every juror who did not join the largest bloc is recorded as a
+        // dissent against the published `Unadjudicable` result.
+        let is_dissent = opinion.outcome != majority_outcome;
+
+        let outcome = opinion.outcome;
+        let reason = opinion.reason;
+        let rationale_hash = opinion.rationale_hash;
+        let model_fingerprint = opinion.model_fingerprint;
+        let juror = opinion.juror;
+        let docket_id = opinion.docket_id;
+        let round = opinion.round;
+
+        let opinion = &mut ctx.accounts.opinion;
+        opinion.is_dissent = is_dissent;
+        opinion.dissent_marked = true;
+
+        if is_dissent {
+            let juror_record = &mut ctx.accounts.juror_record;
+            juror_record.dissents = juror_record
+                .dissents
+                .checked_add(1)
+                .ok_or(BenchError::MathOverflow)?;
+
+            let bench = &mut ctx.accounts.bench;
+            bench.total_dissenting_opinions = bench
+                .total_dissenting_opinions
+                .checked_add(1)
+                .ok_or(BenchError::MathOverflow)?;
+
+            emit!(DissentRecorded {
+                docket_id,
+                round,
+                juror,
+                outcome,
+                reason,
+                rationale_hash,
+                model_fingerprint,
+                majority_outcome,
+            });
+        }
+        Ok(())
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -975,4 +1035,32 @@ pub struct SealRuling<'info> {
     )]
     pub ruling: Account<'info, Ruling>,
     pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct MarkDissent<'info> {
+    #[account(mut, seeds = [b"bench"], bump = bench.bump)]
+    pub bench: Account<'info, Bench>,
+    #[account(
+        mut,
+        seeds = [
+            b"opinion",
+            opinion.docket_id.to_le_bytes().as_ref(),
+            &[opinion.round],
+            opinion.juror.as_ref()
+        ],
+        bump = opinion.bump
+    )]
+    pub opinion: Account<'info, JurorOpinion>,
+    #[account(
+        seeds = [b"ruling", opinion.docket_id.to_le_bytes().as_ref(), &[opinion.round]],
+        bump = ruling.bump
+    )]
+    pub ruling: Account<'info, Ruling>,
+    #[account(
+        mut,
+        seeds = [b"juror", opinion.juror.as_ref()],
+        bump = juror_record.bump
+    )]
+    pub juror_record: Account<'info, Juror>,
 }

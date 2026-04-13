@@ -45,6 +45,10 @@ pub enum BenchError {
     RevealWindowClosed,
     #[msg("This opinion has already been revealed")]
     AlreadyRevealed,
+    #[msg("This opinion has not been revealed")]
+    NotRevealed,
+    #[msg("This opinion has already been checked against the sealed outcome")]
+    AlreadyMarked,
     #[msg("Revealed opinion does not match the published commitment")]
     CommitmentMismatch,
     #[msg("A claimant share may only be set on a Split verdict")]
