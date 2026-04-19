@@ -86,6 +86,15 @@ pub struct DissentRecorded {
 }
 
 #[event]
+pub struct DocketDismissed {
+    pub docket_id: u64,
+    pub round: u8,
+    pub revealed: u8,
+    pub quorum: u8,
+    pub refunded_lamports: u64,
+}
+
+#[event]
 pub struct BenchRevisionActivated {
     pub revision: u32,
     pub roster_hash: [u8; 32],

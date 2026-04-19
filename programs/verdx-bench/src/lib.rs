@@ -821,6 +821,52 @@ pub mod verdx_bench {
         }
         Ok(())
     }
+
+    /// Close an original hearing that never reached a quorum.
+    ///
+    /// Dismissal is not a verdict. A case nobody could rule on and a case ruled
+    /// a draw are different facts, and only the second one belongs in a
+    /// denominator that divides by sealed cases.
+    pub fn dismiss_docket(ctx: Context<DismissDocket>) -> Result<()> {
+        let panel = &ctx.accounts.panel;
+        require!(!panel.closed, BenchError::RoundClosed);
+        require_eq!(panel.round, 0, BenchError::RoundMismatch);
+
+        let now = Clock::get()?.unix_timestamp;
+        require!(now > panel.reveal_deadline, BenchError::RoundStillOpen);
+        require_gt!(panel.quorum(), panel.revealed, BenchError::QuorumStillReachable);
+
+        let refund = panel.reward_budget;
+        let docket_id = panel.docket_id;
+        let revealed = panel.revealed;
+        let quorum = panel.quorum();
+
+        debit_pda(
+            &ctx.accounts.docket.to_account_info(),
+            &ctx.accounts.filer.to_account_info(),
+            refund,
+        )?;
+
+        let panel = &mut ctx.accounts.panel;
+        panel.closed = true;
+        panel.reward_budget = 0;
+
+        let docket = &mut ctx.accounts.docket;
+        docket.status = DocketStatus::Dismissed;
+        docket.deposit_lamports = docket
+            .deposit_lamports
+            .checked_sub(refund)
+            .ok_or(BenchError::MathOverflow)?;
+
+        emit!(DocketDismissed {
+            docket_id,
+            round: 0,
+            revealed,
+            quorum,
+            refunded_lamports: refund,
+        });
+        Ok(())
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1063,4 +1109,27 @@ pub struct MarkDissent<'info> {
         bump = juror_record.bump
     )]
     pub juror_record: Account<'info, Juror>,
+}
+
+#[derive(Accounts)]
+pub struct DismissDocket<'info> {
+    pub authority: Signer<'info>,
+    /// CHECK: refund recipient, pinned to `docket.filer` by `has_one` below.
+    #[account(mut)]
+    pub filer: UncheckedAccount<'info>,
+    #[account(seeds = [b"bench"], bump = bench.bump, has_one = authority)]
+    pub bench: Account<'info, Bench>,
+    #[account(
+        mut,
+        seeds = [b"docket", docket.docket_id.to_le_bytes().as_ref()],
+        bump = docket.bump,
+        has_one = filer
+    )]
+    pub docket: Account<'info, Docket>,
+    #[account(
+        mut,
+        seeds = [b"panel", docket.docket_id.to_le_bytes().as_ref(), &[docket.round]],
+        bump = panel.bump
+    )]
+    pub panel: Account<'info, Panel>,
 }

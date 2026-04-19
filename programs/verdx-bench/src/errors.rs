@@ -63,6 +63,8 @@ pub enum BenchError {
     // --- sealing ---
     #[msg("Too few jurors revealed to carry a decision")]
     QuorumNotMet,
+    #[msg("Quorum is still reachable; this round cannot be dismissed yet")]
+    QuorumStillReachable,
     #[msg("No opinions were revealed for this round")]
     NoRevealedOpinions,
     #[msg("Opinion accounts must be supplied in ascending juror order, with no repeats")]
