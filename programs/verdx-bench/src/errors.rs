@@ -73,4 +73,10 @@ pub enum BenchError {
     ForeignOpinionAccount,
     #[msg("The supplied opinion accounts do not cover every revealed juror")]
     IncompleteOpinionSet,
+    #[msg("This bond has already been settled")]
+    BondAlreadySettled,
+    #[msg("Escrow does not hold enough lamports for this transfer")]
+    InsufficientEscrow,
+    #[msg("Transfer would leave the account below its rent-exempt minimum")]
+    RentReserveViolation,
 }

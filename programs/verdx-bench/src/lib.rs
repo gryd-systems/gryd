@@ -73,6 +73,45 @@ pub fn opinion_commitment(
 }
 
 // ---------------------------------------------------------------------------
+// Lamport movement
+// ---------------------------------------------------------------------------
+
+/// Move lamports out of a program-owned PDA.
+///
+/// A PDA cannot sign a system transfer of its own funds, so the balances are
+/// edited directly. The rent-exempt minimum is held back on every path: an
+/// account drained below it is scheduled for deletion by the runtime, and for
+/// a `JurorOpinion` that would erase a minority opinion the archive is
+/// supposed to keep forever.
+fn debit_pda(from: &AccountInfo, to: &AccountInfo, amount: u64) -> Result<()> {
+    if amount == 0 {
+        return Ok(());
+    }
+    let reserve = Rent::get()?.minimum_balance(from.data_len());
+    let remaining = from
+        .lamports()
+        .checked_sub(amount)
+        .ok_or(BenchError::InsufficientEscrow)?;
+    require_gte!(remaining, reserve, BenchError::RentReserveViolation);
+
+    // Both balances are read before either borrow is taken. Reading `to` while
+    // its own mutable borrow is live would panic on the RefCell.
+    let credited = to
+        .lamports()
+        .checked_add(amount)
+        .ok_or(BenchError::MathOverflow)?;
+    **from.try_borrow_mut_lamports()? = remaining;
+    **to.try_borrow_mut_lamports()? = credited;
+    Ok(())
+}
+
+/// Lamports held by a PDA above its rent-exempt floor.
+fn free_balance(info: &AccountInfo) -> Result<u64> {
+    let reserve = Rent::get()?.minimum_balance(info.data_len());
+    Ok(info.lamports().saturating_sub(reserve))
+}
+
+// ---------------------------------------------------------------------------
 // Deciding a round
 // ---------------------------------------------------------------------------
 
@@ -867,6 +906,31 @@ pub mod verdx_bench {
         });
         Ok(())
     }
+
+    /// Return whatever is left of a juror's bond once the round is closed.
+    ///
+    /// The opinion account itself is never closed -- draining it to zero would
+    /// let the runtime delete a minority opinion the archive is meant to keep.
+    /// Only the balance above the rent floor moves.
+    pub fn claim_juror_bond(ctx: Context<ClaimJurorBond>) -> Result<()> {
+        require!(ctx.accounts.panel.closed, BenchError::RoundStillOpen);
+        require!(
+            !ctx.accounts.opinion.bond_settled,
+            BenchError::BondAlreadySettled
+        );
+
+        let amount = free_balance(&ctx.accounts.opinion.to_account_info())?;
+        debit_pda(
+            &ctx.accounts.opinion.to_account_info(),
+            &ctx.accounts.juror.to_account_info(),
+            amount,
+        )?;
+
+        let opinion = &mut ctx.accounts.opinion;
+        opinion.bond_settled = true;
+        opinion.bond_lamports = 0;
+        Ok(())
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1129,6 +1193,29 @@ pub struct DismissDocket<'info> {
     #[account(
         mut,
         seeds = [b"panel", docket.docket_id.to_le_bytes().as_ref(), &[docket.round]],
+        bump = panel.bump
+    )]
+    pub panel: Account<'info, Panel>,
+}
+
+#[derive(Accounts)]
+pub struct ClaimJurorBond<'info> {
+    #[account(mut)]
+    pub juror: Signer<'info>,
+    #[account(
+        mut,
+        seeds = [
+            b"opinion",
+            opinion.docket_id.to_le_bytes().as_ref(),
+            &[opinion.round],
+            juror.key().as_ref()
+        ],
+        bump = opinion.bump,
+        constraint = opinion.juror == juror.key() @ BenchError::ForeignOpinionAccount
+    )]
+    pub opinion: Account<'info, JurorOpinion>,
+    #[account(
+        seeds = [b"panel", opinion.docket_id.to_le_bytes().as_ref(), &[opinion.round]],
         bump = panel.bump
     )]
     pub panel: Account<'info, Panel>,
