@@ -907,6 +907,76 @@ pub mod verdx_bench {
         Ok(())
     }
 
+    /// Slash a juror who committed and then never revealed.
+    ///
+    /// Withholding a reveal is the one move that breaks a commit-reveal panel:
+    /// a juror who dislikes where the round is heading can simply vanish. The
+    /// penalty is tiered by strike count and never reaches the whole bond. A
+    /// first-offence total burn would price an outage exactly like sustained
+    /// bad faith, and a juror who can lose everything for one missed reveal
+    /// learns to file the safe majority opinion instead of an honest minority
+    /// one -- which would destroy the thing this bench exists to record.
+    pub fn slash_absent_juror(ctx: Context<SlashAbsentJuror>) -> Result<()> {
+        let panel = &ctx.accounts.panel;
+        let opinion = &ctx.accounts.opinion;
+        require!(!opinion.revealed, BenchError::NotAbsent);
+        require!(!opinion.slashed, BenchError::BondAlreadySettled);
+
+        let now = Clock::get()?.unix_timestamp;
+        require!(now > panel.reveal_deadline, BenchError::RoundStillOpen);
+
+        let strike = ctx
+            .accounts
+            .juror_record
+            .strikes
+            .checked_add(1)
+            .ok_or(BenchError::MathOverflow)?;
+        let tier_index = (strike as usize)
+            .saturating_sub(1)
+            .min(SLASH_TIER_BPS.len() - 1);
+        let tier_bps = SLASH_TIER_BPS[tier_index];
+
+        let bond = opinion.bond_lamports;
+        let slashed = bond
+            .checked_mul(tier_bps)
+            .ok_or(BenchError::MathOverflow)?
+            / BPS_DENOMINATOR;
+        let returned = bond.checked_sub(slashed).ok_or(BenchError::MathOverflow)?;
+
+        let docket_id = opinion.docket_id;
+        let round = opinion.round;
+        let juror = opinion.juror;
+
+        debit_pda(
+            &ctx.accounts.opinion.to_account_info(),
+            &ctx.accounts.treasury.to_account_info(),
+            slashed,
+        )?;
+
+        let opinion = &mut ctx.accounts.opinion;
+        opinion.slashed = true;
+        // What survives the slash stays claimable by the juror.
+        opinion.bond_lamports = returned;
+
+        let juror_record = &mut ctx.accounts.juror_record;
+        juror_record.strikes = strike;
+        juror_record.slashed_lamports = juror_record
+            .slashed_lamports
+            .checked_add(slashed)
+            .ok_or(BenchError::MathOverflow)?;
+
+        emit!(JurorSlashed {
+            docket_id,
+            round,
+            juror,
+            strike,
+            tier_bps,
+            slashed_lamports: slashed,
+            returned_lamports: returned,
+        });
+        Ok(())
+    }
+
     /// Return whatever is left of a juror's bond once the round is closed.
     ///
     /// The opinion account itself is never closed -- draining it to zero would
@@ -1196,6 +1266,41 @@ pub struct DismissDocket<'info> {
         bump = panel.bump
     )]
     pub panel: Account<'info, Panel>,
+}
+
+#[derive(Accounts)]
+pub struct SlashAbsentJuror<'info> {
+    /// CHECK: pinned to `bench.treasury` by the constraint on `bench` below.
+    #[account(mut)]
+    pub treasury: UncheckedAccount<'info>,
+    #[account(
+        seeds = [b"bench"],
+        bump = bench.bump,
+        constraint = bench.treasury == treasury.key() @ BenchError::TreasuryMismatch
+    )]
+    pub bench: Account<'info, Bench>,
+    #[account(
+        mut,
+        seeds = [
+            b"opinion",
+            opinion.docket_id.to_le_bytes().as_ref(),
+            &[opinion.round],
+            opinion.juror.as_ref()
+        ],
+        bump = opinion.bump
+    )]
+    pub opinion: Account<'info, JurorOpinion>,
+    #[account(
+        seeds = [b"panel", opinion.docket_id.to_le_bytes().as_ref(), &[opinion.round]],
+        bump = panel.bump
+    )]
+    pub panel: Account<'info, Panel>,
+    #[account(
+        mut,
+        seeds = [b"juror", opinion.juror.as_ref()],
+        bump = juror_record.bump
+    )]
+    pub juror_record: Account<'info, Juror>,
 }
 
 #[derive(Accounts)]

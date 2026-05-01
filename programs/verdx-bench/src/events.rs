@@ -95,6 +95,18 @@ pub struct DocketDismissed {
 }
 
 #[event]
+pub struct JurorSlashed {
+    pub docket_id: u64,
+    pub round: u8,
+    pub juror: Pubkey,
+    /// Strike number this slash was priced at.
+    pub strike: u32,
+    pub tier_bps: u64,
+    pub slashed_lamports: u64,
+    pub returned_lamports: u64,
+}
+
+#[event]
 pub struct BenchRevisionActivated {
     pub revision: u32,
     pub roster_hash: [u8; 32],

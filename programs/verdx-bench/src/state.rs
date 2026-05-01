@@ -27,6 +27,13 @@ pub const MAX_DISPUTE_CLASS_LEN: usize = 32;
 pub const MIN_PHASE_WINDOW: i64 = 5;
 pub const MAX_PHASE_WINDOW: i64 = 7 * 24 * 60 * 60;
 
+/// Slash schedule, in basis points of the juror bond, indexed by strike count.
+/// Tiered on purpose: a first-offence total burn punishes an outage exactly as
+/// hard as sustained absence, and a juror who fears losing everything for one
+/// missed reveal is a juror who stops filing honest minority opinions. The last
+/// tier repeats for every further strike and is deliberately below 100%.
+pub const SLASH_TIER_BPS: [u64; 3] = [1_000, 2_500, 5_000];
+
 /// Domain tags. Prefixed into every hash so a preimage built for one purpose
 /// can never be replayed as the other.
 pub const OPINION_DOMAIN: &[u8] = b"verdx:opinion:v1";

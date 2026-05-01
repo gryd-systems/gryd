@@ -21,6 +21,8 @@ pub enum BenchError {
     DisputeClassTooLong,
     #[msg("Deposit is below the bench minimum")]
     DepositBelowMinimum,
+    #[msg("Treasury account does not match the one registered on the bench")]
+    TreasuryMismatch,
 
     // --- docket lifecycle ---
     #[msg("Docket is not in a state that allows this action")]
@@ -73,6 +75,10 @@ pub enum BenchError {
     ForeignOpinionAccount,
     #[msg("The supplied opinion accounts do not cover every revealed juror")]
     IncompleteOpinionSet,
+
+    // --- settlement ---
+    #[msg("This juror did not miss the reveal deadline")]
+    NotAbsent,
     #[msg("This bond has already been settled")]
     BondAlreadySettled,
     #[msg("Escrow does not hold enough lamports for this transfer")]
