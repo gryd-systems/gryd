@@ -1001,6 +1001,38 @@ pub mod verdx_bench {
         opinion.bond_lamports = 0;
         Ok(())
     }
+
+    /// Pay one juror's share of the round's reward pool.
+    ///
+    /// Every juror who revealed is paid the same amount whether or not their
+    /// opinion carried the day.
+    pub fn claim_juror_reward(ctx: Context<ClaimJurorReward>) -> Result<()> {
+        require!(ctx.accounts.opinion.revealed, BenchError::NotRevealed);
+        require!(
+            !ctx.accounts.opinion.reward_claimed,
+            BenchError::RewardAlreadyClaimed
+        );
+
+        let amount = ctx.accounts.ruling.reward_per_juror;
+        debit_pda(
+            &ctx.accounts.docket.to_account_info(),
+            &ctx.accounts.juror.to_account_info(),
+            amount,
+        )?;
+
+        let opinion = &mut ctx.accounts.opinion;
+        opinion.reward_claimed = true;
+
+        let ruling = &mut ctx.accounts.ruling;
+        ruling.rewards_claimed = ruling
+            .rewards_claimed
+            .checked_add(1)
+            .ok_or(BenchError::MathOverflow)?;
+
+        let docket = &mut ctx.accounts.docket;
+        docket.deposit_lamports = docket.deposit_lamports.saturating_sub(amount);
+        Ok(())
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1324,4 +1356,34 @@ pub struct ClaimJurorBond<'info> {
         bump = panel.bump
     )]
     pub panel: Account<'info, Panel>,
+}
+
+#[derive(Accounts)]
+pub struct ClaimJurorReward<'info> {
+    #[account(mut)]
+    pub juror: Signer<'info>,
+    #[account(
+        mut,
+        seeds = [
+            b"opinion",
+            opinion.docket_id.to_le_bytes().as_ref(),
+            &[opinion.round],
+            juror.key().as_ref()
+        ],
+        bump = opinion.bump,
+        constraint = opinion.juror == juror.key() @ BenchError::ForeignOpinionAccount
+    )]
+    pub opinion: Account<'info, JurorOpinion>,
+    #[account(
+        mut,
+        seeds = [b"docket", opinion.docket_id.to_le_bytes().as_ref()],
+        bump = docket.bump
+    )]
+    pub docket: Account<'info, Docket>,
+    #[account(
+        mut,
+        seeds = [b"ruling", opinion.docket_id.to_le_bytes().as_ref(), &[opinion.round]],
+        bump = ruling.bump
+    )]
+    pub ruling: Account<'info, Ruling>,
 }

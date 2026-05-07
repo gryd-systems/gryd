@@ -81,6 +81,8 @@ pub enum BenchError {
     NotAbsent,
     #[msg("This bond has already been settled")]
     BondAlreadySettled,
+    #[msg("This reward has already been claimed")]
+    RewardAlreadyClaimed,
     #[msg("Escrow does not hold enough lamports for this transfer")]
     InsufficientEscrow,
     #[msg("Transfer would leave the account below its rent-exempt minimum")]
