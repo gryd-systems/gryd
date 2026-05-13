@@ -83,6 +83,10 @@ pub enum BenchError {
     BondAlreadySettled,
     #[msg("This reward has already been claimed")]
     RewardAlreadyClaimed,
+    #[msg("The claim window has not closed yet")]
+    ClaimWindowOpen,
+    #[msg("This escrow has already been swept")]
+    AlreadySwept,
     #[msg("Escrow does not hold enough lamports for this transfer")]
     InsufficientEscrow,
     #[msg("Transfer would leave the account below its rent-exempt minimum")]

@@ -27,6 +27,10 @@ pub const MAX_DISPUTE_CLASS_LEN: usize = 32;
 pub const MIN_PHASE_WINDOW: i64 = 5;
 pub const MAX_PHASE_WINDOW: i64 = 7 * 24 * 60 * 60;
 
+/// How long a juror has to pull their reward before the operator may sweep the
+/// remainder to the treasury. Without a bound the escrow is stranded forever.
+pub const REWARD_CLAIM_WINDOW: i64 = 30 * 24 * 60 * 60;
+
 /// Slash schedule, in basis points of the juror bond, indexed by strike count.
 /// Tiered on purpose: a first-offence total burn punishes an outage exactly as
 /// hard as sustained absence, and a juror who fears losing everything for one

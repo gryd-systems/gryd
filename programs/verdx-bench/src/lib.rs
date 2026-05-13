@@ -1033,6 +1033,38 @@ pub mod verdx_bench {
         docket.deposit_lamports = docket.deposit_lamports.saturating_sub(amount);
         Ok(())
     }
+
+    /// Move the treasury cut, plus any reward nobody came for, out of a docket.
+    ///
+    /// Gated on a claim window rather than on a claim count, so a juror who
+    /// never shows up cannot strand the remainder forever.
+    pub fn sweep_docket_residue(ctx: Context<SweepDocketResidue>) -> Result<()> {
+        require!(
+            !ctx.accounts.ruling.residue_swept,
+            BenchError::AlreadySwept
+        );
+
+        let now = Clock::get()?.unix_timestamp;
+        let opens_at = ctx
+            .accounts
+            .ruling
+            .sealed_at
+            .checked_add(REWARD_CLAIM_WINDOW)
+            .ok_or(BenchError::MathOverflow)?;
+        require!(now >= opens_at, BenchError::ClaimWindowOpen);
+
+        let amount = free_balance(&ctx.accounts.docket.to_account_info())?;
+        debit_pda(
+            &ctx.accounts.docket.to_account_info(),
+            &ctx.accounts.treasury.to_account_info(),
+            amount,
+        )?;
+
+        ctx.accounts.ruling.residue_swept = true;
+        let docket = &mut ctx.accounts.docket;
+        docket.deposit_lamports = docket.deposit_lamports.saturating_sub(amount);
+        Ok(())
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1383,6 +1415,33 @@ pub struct ClaimJurorReward<'info> {
     #[account(
         mut,
         seeds = [b"ruling", opinion.docket_id.to_le_bytes().as_ref(), &[opinion.round]],
+        bump = ruling.bump
+    )]
+    pub ruling: Account<'info, Ruling>,
+}
+
+#[derive(Accounts)]
+pub struct SweepDocketResidue<'info> {
+    pub authority: Signer<'info>,
+    /// CHECK: pinned to `bench.treasury` by the constraint on `bench` below.
+    #[account(mut)]
+    pub treasury: UncheckedAccount<'info>,
+    #[account(
+        seeds = [b"bench"],
+        bump = bench.bump,
+        has_one = authority,
+        constraint = bench.treasury == treasury.key() @ BenchError::TreasuryMismatch
+    )]
+    pub bench: Account<'info, Bench>,
+    #[account(
+        mut,
+        seeds = [b"docket", docket.docket_id.to_le_bytes().as_ref()],
+        bump = docket.bump
+    )]
+    pub docket: Account<'info, Docket>,
+    #[account(
+        mut,
+        seeds = [b"ruling", docket.docket_id.to_le_bytes().as_ref(), &[docket.sealed_round]],
         bump = ruling.bump
     )]
     pub ruling: Account<'info, Ruling>,
