@@ -14,12 +14,20 @@ pub const MIN_PANEL_SIZE: u8 = 3;
 /// cap on how many opinion accounts `seal_ruling` walks in one transaction.
 pub const MAX_PANEL_SIZE: u8 = 9;
 
+/// A ruling can be re-examined twice. Unlimited appeals would let a funded
+/// party grind until a panel drifts their way, which is the failure mode
+/// appeals exist to prevent.
+pub const MAX_APPEAL_ROUNDS: u8 = 2;
+
 /// Basis points denominator. Every ratio on chain is an integer in this unit;
 /// there is no floating point in a Solana program.
 pub const BPS_DENOMINATOR: u64 = 10_000;
 
 /// Longest dispute-class tag. Matches `dockets.dispute_class` in the archive.
 pub const MAX_DISPUTE_CLASS_LEN: usize = 32;
+
+/// An appeal must be funded at this multiple of the round it challenges.
+pub const APPEAL_DEPOSIT_MULTIPLIER: u64 = 2;
 
 /// Commit and reveal windows, in seconds. The lower bound stops an operator
 /// from opening a window nobody can physically answer; the upper bound stops a
@@ -126,6 +134,33 @@ impl UnadjudicableReason {
             UnadjudicableReason::AmbiguousStandard => 1,
             UnadjudicableReason::OutOfScope => 2,
         }
+    }
+}
+
+/// How one appeal round ended.
+///
+/// `Affirmed` / `Modified` / `Reversed` mean a wider panel actually
+/// re-examined the ruling. `DismissedUnheard` and `Withdrawn` mean it did not,
+/// and those two stay out of the reversal denominator: counting them would
+/// drive the published reversal rate down without any ruling having been
+/// looked at a second time.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, Debug, InitSpace)]
+pub enum AppealOutcome {
+    Affirmed,
+    Modified,
+    Reversed,
+    DismissedUnheard,
+    Withdrawn,
+}
+
+impl AppealOutcome {
+    /// True when a wider panel actually re-examined the ruling. This is the
+    /// definition of the reversal-rate denominator.
+    pub fn was_heard(self) -> bool {
+        matches!(
+            self,
+            AppealOutcome::Affirmed | AppealOutcome::Modified | AppealOutcome::Reversed
+        )
     }
 }
 
@@ -458,5 +493,33 @@ pub struct Ruling {
     pub residue_swept: bool,
     pub sealed_at: i64,
     pub sealed_by: Pubkey,
+    pub bump: u8,
+}
+
+/// One appeal round on a docket.
+///
+/// `heard` is stored, not derived at read time. It is the denominator of the
+/// reversal rate, and an appeal dismissed for want of a quorum must never
+/// enter that denominator.
+#[account]
+#[derive(InitSpace)]
+pub struct Appeal {
+    pub docket_id: u64,
+    /// The round this appeal opens. 1-based.
+    pub round: u8,
+    pub appellant: Pubkey,
+    pub deposit_lamports: u64,
+    /// `None` until the round resolves.
+    pub outcome: Option<AppealOutcome>,
+    pub heard: bool,
+    /// True only when the outcome value changed. A reworded rationale is
+    /// `Modified`, never `Reversed`.
+    pub reversed_outcome: bool,
+    pub prior_outcome: Outcome,
+    pub resulting_outcome: Option<Outcome>,
+    pub panel_size: u8,
+    pub bench_revision: u32,
+    pub filed_at: i64,
+    pub decided_at: i64,
     pub bump: u8,
 }

@@ -33,6 +33,10 @@ pub enum BenchError {
     RoundClosed,
     #[msg("This round is still open")]
     RoundStillOpen,
+    #[msg("Appeal limit for this docket has been reached")]
+    AppealLimitReached,
+    #[msg("An appeal must be funded at the required multiple of the round it challenges")]
+    AppealDepositTooSmall,
 
     // --- commit and reveal ---
     #[msg("Juror is not active on the bench")]
@@ -91,4 +95,6 @@ pub enum BenchError {
     InsufficientEscrow,
     #[msg("Transfer would leave the account below its rent-exempt minimum")]
     RentReserveViolation,
+    #[msg("Prior ruling does not belong to the round under appeal")]
+    PriorRulingMismatch,
 }

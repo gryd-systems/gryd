@@ -907,6 +907,102 @@ pub mod verdx_bench {
         Ok(())
     }
 
+    /// Ask for a wider panel.
+    ///
+    /// The deposit escalates with each round. Appeals are capped, because an
+    /// unlimited right to re-roll lets the better funded party grind until a
+    /// panel drifts their way, which is the exact failure appeals exist to
+    /// correct.
+    pub fn file_appeal(ctx: Context<FileAppeal>, deposit_lamports: u64) -> Result<()> {
+        let docket = &ctx.accounts.docket;
+        require!(
+            matches!(docket.status, DocketStatus::Sealed),
+            BenchError::InvalidDocketStatus
+        );
+        require_gt!(
+            MAX_APPEAL_ROUNDS,
+            docket.appeal_count,
+            BenchError::AppealLimitReached
+        );
+
+        let prior = &ctx.accounts.prior_ruling;
+        require_eq!(prior.round, docket.sealed_round, BenchError::PriorRulingMismatch);
+
+        let required = docket
+            .deposit_lamports
+            .checked_mul(APPEAL_DEPOSIT_MULTIPLIER)
+            .ok_or(BenchError::MathOverflow)?;
+        require_gte!(
+            deposit_lamports,
+            required,
+            BenchError::AppealDepositTooSmall
+        );
+
+        let now = Clock::get()?.unix_timestamp;
+        let round = docket
+            .round
+            .checked_add(1)
+            .ok_or(BenchError::MathOverflow)?;
+        let docket_id = docket.docket_id;
+        let prior_outcome = Outcome {
+            kind: prior.verdict_kind,
+            claimant_bps: prior.claimant_bps,
+        };
+
+        anchor_lang::system_program::transfer(
+            CpiContext::new(
+                ctx.accounts.system_program.to_account_info(),
+                anchor_lang::system_program::Transfer {
+                    from: ctx.accounts.appellant.to_account_info(),
+                    to: ctx.accounts.docket.to_account_info(),
+                },
+            ),
+            deposit_lamports,
+        )?;
+
+        let appeal = &mut ctx.accounts.appeal;
+        appeal.docket_id = docket_id;
+        appeal.round = round;
+        appeal.appellant = ctx.accounts.appellant.key();
+        appeal.deposit_lamports = deposit_lamports;
+        appeal.outcome = None;
+        appeal.heard = false;
+        appeal.reversed_outcome = false;
+        appeal.prior_outcome = prior_outcome;
+        appeal.resulting_outcome = None;
+        appeal.panel_size = 0;
+        appeal.bench_revision = ctx.accounts.bench.current_revision;
+        appeal.filed_at = now;
+        appeal.decided_at = 0;
+        appeal.bump = ctx.bumps.appeal;
+
+        let docket = &mut ctx.accounts.docket;
+        docket.status = DocketStatus::Appealed;
+        docket.round = round;
+        docket.appeal_count = docket
+            .appeal_count
+            .checked_add(1)
+            .ok_or(BenchError::MathOverflow)?;
+        docket.deposit_lamports = docket
+            .deposit_lamports
+            .checked_add(deposit_lamports)
+            .ok_or(BenchError::MathOverflow)?;
+        docket.unbudgeted_lamports = docket
+            .unbudgeted_lamports
+            .checked_add(deposit_lamports)
+            .ok_or(BenchError::MathOverflow)?;
+
+        emit!(AppealFiled {
+            docket_id,
+            round,
+            appellant: ctx.accounts.appellant.key(),
+            deposit_lamports,
+            prior_outcome,
+            filed_at: now,
+        });
+        Ok(())
+    }
+
     /// Slash a juror who committed and then never revealed.
     ///
     /// Withholding a reveal is the one move that breaks a commit-reveal panel:
@@ -1330,6 +1426,38 @@ pub struct DismissDocket<'info> {
         bump = panel.bump
     )]
     pub panel: Account<'info, Panel>,
+}
+
+#[derive(Accounts)]
+pub struct FileAppeal<'info> {
+    #[account(mut)]
+    pub appellant: Signer<'info>,
+    #[account(seeds = [b"bench"], bump = bench.bump)]
+    pub bench: Account<'info, Bench>,
+    #[account(
+        mut,
+        seeds = [b"docket", docket.docket_id.to_le_bytes().as_ref()],
+        bump = docket.bump
+    )]
+    pub docket: Account<'info, Docket>,
+    #[account(
+        seeds = [b"ruling", docket.docket_id.to_le_bytes().as_ref(), &[docket.sealed_round]],
+        bump = prior_ruling.bump
+    )]
+    pub prior_ruling: Account<'info, Ruling>,
+    #[account(
+        init,
+        payer = appellant,
+        space = 8 + Appeal::INIT_SPACE,
+        seeds = [
+            b"appeal",
+            docket.docket_id.to_le_bytes().as_ref(),
+            &[docket.round.saturating_add(1)]
+        ],
+        bump
+    )]
+    pub appeal: Account<'info, Appeal>,
+    pub system_program: Program<'info, System>,
 }
 
 #[derive(Accounts)]

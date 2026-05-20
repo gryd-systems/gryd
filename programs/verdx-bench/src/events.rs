@@ -107,6 +107,16 @@ pub struct JurorSlashed {
 }
 
 #[event]
+pub struct AppealFiled {
+    pub docket_id: u64,
+    pub round: u8,
+    pub appellant: Pubkey,
+    pub deposit_lamports: u64,
+    pub prior_outcome: Outcome,
+    pub filed_at: i64,
+}
+
+#[event]
 pub struct BenchRevisionActivated {
     pub revision: u32,
     pub roster_hash: [u8; 32],
