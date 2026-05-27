@@ -1003,6 +1003,88 @@ pub mod verdx_bench {
         Ok(())
     }
 
+    /// Record what an appeal round did to the ruling it challenged.
+    ///
+    /// Permissionless: both rulings are on chain, so the comparison is a fact
+    /// rather than a report. `Reversed` means the outcome value changed --
+    /// a different label, or a different claimant share on a split. A reworded
+    /// rationale over the same outcome is `Modified`.
+    pub fn resolve_appeal(ctx: Context<ResolveAppeal>) -> Result<()> {
+        require!(
+            ctx.accounts.appeal.outcome.is_none(),
+            BenchError::AppealAlreadyResolved
+        );
+
+        let appeal = &ctx.accounts.appeal;
+        let prior = &ctx.accounts.prior_ruling;
+        let current = &ctx.accounts.ruling;
+        require_eq!(current.round, appeal.round, BenchError::RoundMismatch);
+        require_eq!(
+            prior.round,
+            appeal.round.saturating_sub(1),
+            BenchError::PriorRulingMismatch
+        );
+
+        let prior_outcome = Outcome {
+            kind: prior.verdict_kind,
+            claimant_bps: prior.claimant_bps,
+        };
+        let resulting_outcome = Outcome {
+            kind: current.verdict_kind,
+            claimant_bps: current.claimant_bps,
+        };
+
+        let reversed = resulting_outcome != prior_outcome;
+        let outcome = if reversed {
+            AppealOutcome::Reversed
+        } else if current.ruling_text_hash != prior.ruling_text_hash
+            || current.rationale_hash != prior.rationale_hash
+        {
+            AppealOutcome::Modified
+        } else {
+            AppealOutcome::Affirmed
+        };
+
+        let now = Clock::get()?.unix_timestamp;
+        let docket_id = appeal.docket_id;
+        let round = appeal.round;
+        let panel_size = current.panel_size;
+        let bench_revision = current.bench_revision;
+
+        let appeal = &mut ctx.accounts.appeal;
+        appeal.outcome = Some(outcome);
+        appeal.heard = outcome.was_heard();
+        appeal.reversed_outcome = reversed;
+        appeal.resulting_outcome = Some(resulting_outcome);
+        appeal.panel_size = panel_size;
+        appeal.bench_revision = bench_revision;
+        appeal.decided_at = now;
+
+        let bench = &mut ctx.accounts.bench;
+        bench.total_appeals_heard = bench
+            .total_appeals_heard
+            .checked_add(1)
+            .ok_or(BenchError::MathOverflow)?;
+        if reversed {
+            bench.total_appeals_reversed = bench
+                .total_appeals_reversed
+                .checked_add(1)
+                .ok_or(BenchError::MathOverflow)?;
+        }
+
+        emit!(AppealResolved {
+            docket_id,
+            round,
+            outcome,
+            heard: true,
+            reversed_outcome: reversed,
+            prior_outcome,
+            resulting_outcome: Some(resulting_outcome),
+            decided_at: now,
+        });
+        Ok(())
+    }
+
     /// Slash a juror who committed and then never revealed.
     ///
     /// Withholding a reveal is the one move that breaks a commit-reveal panel:
@@ -1458,6 +1540,32 @@ pub struct FileAppeal<'info> {
     )]
     pub appeal: Account<'info, Appeal>,
     pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct ResolveAppeal<'info> {
+    #[account(mut, seeds = [b"bench"], bump = bench.bump)]
+    pub bench: Account<'info, Bench>,
+    #[account(
+        mut,
+        seeds = [b"appeal", appeal.docket_id.to_le_bytes().as_ref(), &[appeal.round]],
+        bump = appeal.bump
+    )]
+    pub appeal: Account<'info, Appeal>,
+    #[account(
+        seeds = [
+            b"ruling",
+            appeal.docket_id.to_le_bytes().as_ref(),
+            &[appeal.round.saturating_sub(1)]
+        ],
+        bump = prior_ruling.bump
+    )]
+    pub prior_ruling: Account<'info, Ruling>,
+    #[account(
+        seeds = [b"ruling", appeal.docket_id.to_le_bytes().as_ref(), &[appeal.round]],
+        bump = ruling.bump
+    )]
+    pub ruling: Account<'info, Ruling>,
 }
 
 #[derive(Accounts)]

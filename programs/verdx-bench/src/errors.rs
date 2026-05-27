@@ -95,6 +95,10 @@ pub enum BenchError {
     InsufficientEscrow,
     #[msg("Transfer would leave the account below its rent-exempt minimum")]
     RentReserveViolation,
+
+    // --- appeals ---
+    #[msg("This appeal has already been resolved")]
+    AppealAlreadyResolved,
     #[msg("Prior ruling does not belong to the round under appeal")]
     PriorRulingMismatch,
 }

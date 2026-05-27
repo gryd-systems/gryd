@@ -1,6 +1,6 @@
 use anchor_lang::prelude::*;
 
-use crate::state::{Outcome, UnadjudicableReason};
+use crate::state::{AppealOutcome, Outcome, UnadjudicableReason};
 
 /// A dispute entered the docket.
 #[event]
@@ -114,6 +114,18 @@ pub struct AppealFiled {
     pub deposit_lamports: u64,
     pub prior_outcome: Outcome,
     pub filed_at: i64,
+}
+
+#[event]
+pub struct AppealResolved {
+    pub docket_id: u64,
+    pub round: u8,
+    pub outcome: AppealOutcome,
+    pub heard: bool,
+    pub reversed_outcome: bool,
+    pub prior_outcome: Outcome,
+    pub resulting_outcome: Option<Outcome>,
+    pub decided_at: i64,
 }
 
 #[event]
