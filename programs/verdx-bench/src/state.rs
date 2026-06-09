@@ -368,6 +368,7 @@ pub struct Panel {
     pub revealed: u8,
     pub commit_deadline: i64,
     pub reveal_deadline: i64,
+    pub composition_commitment: [u8; 32],
     /// Escrow assigned to this round, from which juror rewards are paid.
     pub reward_budget: u64,
     pub opened_at: i64,

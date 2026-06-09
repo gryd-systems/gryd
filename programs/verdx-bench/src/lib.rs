@@ -72,6 +72,31 @@ pub fn opinion_commitment(
     .to_bytes()
 }
 
+/// The operator's own pre-commitment to how this panel is composed.
+///
+/// Published when the round opens, before any model is called, and the
+/// preimage is checked at seal time. This is commit-reveal turned on the
+/// operator rather than on the jurors: running a panel, reading the result and
+/// then picking a favourable roster does not merely violate a policy, it fails
+/// this hash check.
+pub fn composition_commitment(
+    docket_id: u64,
+    round: u8,
+    roster_hash: &[u8; 32],
+    prompt_template_hash: &[u8; 32],
+    salt: &[u8; 32],
+) -> [u8; 32] {
+    hashv(&[
+        COMPOSITION_DOMAIN,
+        roster_hash,
+        prompt_template_hash,
+        salt,
+        &docket_id.to_le_bytes(),
+        &[round],
+    ])
+    .to_bytes()
+}
+
 // ---------------------------------------------------------------------------
 // Lamport movement
 // ---------------------------------------------------------------------------
@@ -420,12 +445,15 @@ pub mod verdx_bench {
         Ok(())
     }
 
-    /// Open a hearing: publish the commit and reveal windows, seat the round
-    /// against the bench revision in force, and assign it the escrow that is
-    /// not yet spoken for.
+    /// Open a hearing: publish the commit and reveal windows and the
+    /// operator's pre-commitment to the panel composition.
+    ///
+    /// This runs before any model is called. The composition preimage is
+    /// checked when the ruling is sealed.
     pub fn open_round(
         ctx: Context<OpenRound>,
         panel_size: u8,
+        composition_commitment: [u8; 32],
         commit_window: i64,
         reveal_window: i64,
     ) -> Result<()> {
@@ -480,6 +508,7 @@ pub mod verdx_bench {
         panel.revealed = 0;
         panel.commit_deadline = commit_deadline;
         panel.reveal_deadline = reveal_deadline;
+        panel.composition_commitment = composition_commitment;
         panel.reward_budget = reward_budget;
         panel.opened_at = now;
         panel.tally = Vec::new();
@@ -498,6 +527,7 @@ pub mod verdx_bench {
             round,
             panel_size,
             bench_revision,
+            composition_commitment,
             commit_deadline,
             reveal_deadline,
         });
@@ -682,7 +712,7 @@ pub mod verdx_bench {
     /// Seal the round.
     ///
     /// Writes the verdict, the ruling and rationale hashes, the evidence and
-    /// criteria the case was decided on, and the roster that produced it.
+    /// criteria the case was decided on, and the revealed panel composition.
     /// There is no instruction that edits a `Ruling` afterwards. A correction
     /// is a new round through the appeal path, which leaves the original
     /// standing and readable beside its replacement.
@@ -692,6 +722,7 @@ pub mod verdx_bench {
         rationale_hash: [u8; 32],
         roster_hash: [u8; 32],
         prompt_template_hash: [u8; 32],
+        composition_salt: [u8; 32],
     ) -> Result<()> {
         let panel = &ctx.accounts.panel;
         require!(!panel.closed, BenchError::RoundClosed);
@@ -702,6 +733,20 @@ pub mod verdx_bench {
         let reveal_phase_over = now > panel.reveal_deadline || panel.revealed >= panel.committed;
         require!(reveal_phase_over, BenchError::RoundStillOpen);
         require_gte!(panel.revealed, panel.quorum(), BenchError::QuorumNotMet);
+
+        // The operator's pre-commitment is checked here, against a preimage
+        // that was fixed before the first model ran.
+        let expected = composition_commitment(
+            panel.docket_id,
+            panel.round,
+            &roster_hash,
+            &prompt_template_hash,
+            &composition_salt,
+        );
+        require!(
+            expected == panel.composition_commitment,
+            BenchError::CompositionMismatch
+        );
 
         let decision = decide(panel)?;
         let evidence_hash = ctx.accounts.docket.evidence_hash;

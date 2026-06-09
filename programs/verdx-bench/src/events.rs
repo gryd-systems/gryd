@@ -15,13 +15,15 @@ pub struct DocketFiled {
     pub filed_at: i64,
 }
 
-/// A hearing opened. Emitted before any model runs.
+/// A hearing opened. Emitted before any model runs, and it carries the
+/// operator's own pre-commitment to the panel composition.
 #[event]
 pub struct RoundOpened {
     pub docket_id: u64,
     pub round: u8,
     pub panel_size: u8,
     pub bench_revision: u32,
+    pub composition_commitment: [u8; 32],
     pub commit_deadline: i64,
     pub reveal_deadline: i64,
 }

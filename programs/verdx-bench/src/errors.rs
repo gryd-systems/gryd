@@ -57,6 +57,8 @@ pub enum BenchError {
     AlreadyMarked,
     #[msg("Revealed opinion does not match the published commitment")]
     CommitmentMismatch,
+    #[msg("Revealed panel composition does not match the published commitment")]
+    CompositionMismatch,
     #[msg("A claimant share may only be set on a Split verdict")]
     BpsOnNonSplitVerdict,
     #[msg("An Unadjudicable verdict must state why")]
