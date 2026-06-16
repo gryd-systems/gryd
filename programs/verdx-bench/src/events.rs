@@ -96,6 +96,15 @@ pub struct DocketDismissed {
     pub refunded_lamports: u64,
 }
 
+/// A filer took back an unopened docket.
+#[event]
+pub struct DocketWithdrawn {
+    pub docket_id: u64,
+    pub filer: Pubkey,
+    pub refunded_lamports: u64,
+    pub withdrawn_at: i64,
+}
+
 #[event]
 pub struct JurorSlashed {
     pub docket_id: u64,

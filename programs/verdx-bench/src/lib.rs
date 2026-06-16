@@ -258,10 +258,17 @@ pub mod verdx_bench {
         default_panel_size: u8,
         juror_bond_lamports: u64,
         juror_reward_bps: u16,
+        filed_withdraw_grace: i64,
+        force_close_grace: i64,
     ) -> Result<()> {
         require!(
             (MIN_PANEL_SIZE..=MAX_PANEL_SIZE).contains(&default_panel_size),
             BenchError::PanelSizeOutOfRange
+        );
+        require!(
+            (MIN_GRACE..=MAX_GRACE).contains(&filed_withdraw_grace)
+                && (MIN_GRACE..=MAX_GRACE).contains(&force_close_grace),
+            BenchError::GraceOutOfRange
         );
         require_gte!(
             BPS_DENOMINATOR,
@@ -284,6 +291,8 @@ pub mod verdx_bench {
         bench.min_deposit_lamports = min_deposit_lamports;
         bench.juror_bond_lamports = juror_bond_lamports;
         bench.juror_reward_bps = juror_reward_bps;
+        bench.filed_withdraw_grace = filed_withdraw_grace;
+        bench.force_close_grace = force_close_grace;
         bench.bump = ctx.bumps.bench;
         Ok(())
     }
@@ -1359,6 +1368,72 @@ pub mod verdx_bench {
         docket.deposit_lamports = docket.deposit_lamports.saturating_sub(amount);
         Ok(())
     }
+
+    // -----------------------------------------------------------------------
+    // Escape hatches
+    //
+    // Everything above needs the bench authority to move a docket forward. That
+    // makes the authority a liveness dependency: an operator who simply stops
+    // answering leaves a filer's deposit escrowed and, once a round is open,
+    // leaves every juror's bond locked behind a `panel.closed` flag only the
+    // authority can set. Neither is a theft -- the money is not going anywhere
+    // -- but "not stolen" is not the same as "recoverable", and a protocol that
+    // can only be unwound by the party that abandoned it is not finished.
+    //
+    // The two instructions below are the way out, and both are permissionless.
+    // Gating them on the authority would reintroduce exactly the dependency
+    // they exist to remove.
+    // -----------------------------------------------------------------------
+
+    /// Take back a docket that no panel was ever seated for.
+    ///
+    /// Only the filer, only while the docket is still `Filed`, and only after
+    /// the bench's grace period -- which gives the operator a fair window to
+    /// open a round before the case can be pulled out from under it. Once a
+    /// round opens this path closes for good, because from that moment jurors
+    /// have posted bonds against the case.
+    pub fn withdraw_docket(ctx: Context<WithdrawDocket>) -> Result<()> {
+        let docket = &ctx.accounts.docket;
+        require!(
+            matches!(docket.status, DocketStatus::Filed),
+            BenchError::InvalidDocketStatus
+        );
+
+        let now = Clock::get()?.unix_timestamp;
+        let opens_at = docket
+            .filed_at
+            .checked_add(ctx.accounts.bench.filed_withdraw_grace)
+            .ok_or(BenchError::MathOverflow)?;
+        require!(now >= opens_at, BenchError::GracePeriodActive);
+
+        let refund = docket.unbudgeted_lamports;
+        let docket_id = docket.docket_id;
+
+        debit_pda(
+            &ctx.accounts.docket.to_account_info(),
+            &ctx.accounts.filer.to_account_info(),
+            refund,
+        )?;
+
+        let docket = &mut ctx.accounts.docket;
+        // Withdrawn before anyone looked at it. That is a case nobody ruled on,
+        // which is what `Dismissed` means -- it is not a verdict and it never
+        // enters a denominator that divides by sealed cases.
+        docket.status = DocketStatus::Dismissed;
+        docket.unbudgeted_lamports = 0;
+        docket.deposit_lamports = docket
+            .deposit_lamports
+            .checked_sub(refund)
+            .ok_or(BenchError::MathOverflow)?;
+
+        emit!(DocketWithdrawn {
+            docket_id,
+            filer: ctx.accounts.filer.key(),
+            refunded_lamports: refund,
+            withdrawn_at: now,
+        });
+        Ok(())
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1826,4 +1901,22 @@ pub struct SweepDocketResidue<'info> {
         bump = ruling.bump
     )]
     pub ruling: Account<'info, Ruling>,
+}
+
+// --- Escape hatches. Note the absence of `has_one = authority` on all three:
+// --- that omission is the point, not an oversight.
+
+#[derive(Accounts)]
+pub struct WithdrawDocket<'info> {
+    #[account(mut)]
+    pub filer: Signer<'info>,
+    #[account(seeds = [b"bench"], bump = bench.bump)]
+    pub bench: Account<'info, Bench>,
+    #[account(
+        mut,
+        seeds = [b"docket", docket.docket_id.to_le_bytes().as_ref()],
+        bump = docket.bump,
+        has_one = filer
+    )]
+    pub docket: Account<'info, Docket>,
 }

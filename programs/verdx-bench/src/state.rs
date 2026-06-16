@@ -39,6 +39,14 @@ pub const MAX_PHASE_WINDOW: i64 = 7 * 24 * 60 * 60;
 /// remainder to the treasury. Without a bound the escrow is stranded forever.
 pub const REWARD_CLAIM_WINDOW: i64 = 30 * 24 * 60 * 60;
 
+/// Bounds on the two grace periods the bench configures. They are policy, not
+/// protocol: the floor only rules out a zero-length grace (which would make the
+/// escape hatches instant and let anyone cancel a round the operator is about
+/// to seal), and the ceiling rules out a grace so long that the hatch may as
+/// well not exist.
+pub const MIN_GRACE: i64 = 5;
+pub const MAX_GRACE: i64 = 30 * 24 * 60 * 60;
+
 /// Slash schedule, in basis points of the juror bond, indexed by strike count.
 /// Tiered on purpose: a first-offence total burn punishes an outage exactly as
 /// hard as sustained absence, and a juror who fears losing everything for one
@@ -265,6 +273,15 @@ pub struct Bench {
     /// Share of a round's deposit that funds juror rewards. The remainder is
     /// the treasury cut.
     pub juror_reward_bps: u16,
+    /// How long a filed docket must sit unopened before its filer may take the
+    /// deposit back. Gives the operator a fair window to seat a panel without
+    /// letting an ignored docket hold the money forever.
+    pub filed_withdraw_grace: i64,
+    /// How long past a round's reveal deadline before anyone may force it
+    /// closed. Long enough that an operator who intended to seal has plainly
+    /// stopped, because a force close destroys a round that could still have
+    /// been sealed.
+    pub force_close_grace: i64,
     pub bump: u8,
 }
 

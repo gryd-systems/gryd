@@ -91,6 +91,10 @@ pub enum BenchError {
     RewardAlreadyClaimed,
     #[msg("The claim window has not closed yet")]
     ClaimWindowOpen,
+    #[msg("Grace period is outside the allowed range")]
+    GraceOutOfRange,
+    #[msg("The grace period has not elapsed yet")]
+    GracePeriodActive,
     #[msg("This escrow has already been swept")]
     AlreadySwept,
     #[msg("Escrow does not hold enough lamports for this transfer")]
