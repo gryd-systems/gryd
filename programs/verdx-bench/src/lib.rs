@@ -1434,6 +1434,67 @@ pub mod verdx_bench {
         });
         Ok(())
     }
+
+    /// Close an original round the operator stopped answering for.
+    ///
+    /// Callable by anyone once the reveal deadline plus the bench's grace has
+    /// passed, and deliberately callable **even when the round had the votes to
+    /// be sealed** -- an abandoned round with a quorum is the case this exists
+    /// for. It cannot seal in the operator's place: sealing requires the panel
+    /// composition preimage, which only the operator holds, so no ruling can be
+    /// produced here and none is invented.
+    ///
+    /// Jurors get their bonds back but no reward: a reward share lives on a
+    /// `Ruling`, and no ruling exists. That asymmetry is real and is documented
+    /// rather than hidden -- an abandoned round costs jurors their work, which
+    /// is one more reason the grace period is long.
+    pub fn force_close_round(ctx: Context<ForceCloseRound>) -> Result<()> {
+        let panel = &ctx.accounts.panel;
+        require!(!panel.closed, BenchError::RoundClosed);
+        require_eq!(panel.round, 0, BenchError::RoundMismatch);
+
+        let now = Clock::get()?.unix_timestamp;
+        let opens_at = panel
+            .reveal_deadline
+            .checked_add(ctx.accounts.bench.force_close_grace)
+            .ok_or(BenchError::MathOverflow)?;
+        require!(now > opens_at, BenchError::GracePeriodActive);
+
+        let refund = panel.reward_budget;
+        let docket_id = panel.docket_id;
+        let revealed = panel.revealed;
+        let quorum = panel.quorum();
+        let was_sealable = revealed >= quorum;
+
+        debit_pda(
+            &ctx.accounts.docket.to_account_info(),
+            &ctx.accounts.filer.to_account_info(),
+            refund,
+        )?;
+
+        let panel = &mut ctx.accounts.panel;
+        panel.closed = true;
+        panel.reward_budget = 0;
+
+        let docket = &mut ctx.accounts.docket;
+        docket.status = DocketStatus::Dismissed;
+        docket.deposit_lamports = docket
+            .deposit_lamports
+            .checked_sub(refund)
+            .ok_or(BenchError::MathOverflow)?;
+
+        emit!(RoundForceClosed {
+            docket_id,
+            round: 0,
+            revealed,
+            quorum,
+            was_sealable,
+            closed_by: ctx.accounts.closer.key(),
+            refunded_lamports: refund,
+            closed_at: now,
+        });
+        Ok(())
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1919,4 +1980,29 @@ pub struct WithdrawDocket<'info> {
         has_one = filer
     )]
     pub docket: Account<'info, Docket>,
+}
+
+#[derive(Accounts)]
+pub struct ForceCloseRound<'info> {
+    /// Anyone. Present so the event can name who unwound the round, and to pay
+    /// the fee -- not as an authorisation check.
+    pub closer: Signer<'info>,
+    /// CHECK: refund recipient, pinned to `docket.filer` by `has_one` below.
+    #[account(mut)]
+    pub filer: UncheckedAccount<'info>,
+    #[account(seeds = [b"bench"], bump = bench.bump)]
+    pub bench: Account<'info, Bench>,
+    #[account(
+        mut,
+        seeds = [b"docket", docket.docket_id.to_le_bytes().as_ref()],
+        bump = docket.bump,
+        has_one = filer
+    )]
+    pub docket: Account<'info, Docket>,
+    #[account(
+        mut,
+        seeds = [b"panel", docket.docket_id.to_le_bytes().as_ref(), &[docket.round]],
+        bump = panel.bump
+    )]
+    pub panel: Account<'info, Panel>,
 }

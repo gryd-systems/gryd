@@ -105,6 +105,23 @@ pub struct DocketWithdrawn {
     pub withdrawn_at: i64,
 }
 
+/// A round nobody sealed was closed by a third party so the bonds could move.
+///
+/// Distinct from `DocketDismissed`: that one is the operator deciding a round
+/// cannot proceed, this one is the operator having stopped answering.
+#[event]
+pub struct RoundForceClosed {
+    pub docket_id: u64,
+    pub round: u8,
+    pub revealed: u8,
+    pub quorum: u8,
+    /// True when the round had the votes to be sealed and was abandoned anyway.
+    pub was_sealable: bool,
+    pub closed_by: Pubkey,
+    pub refunded_lamports: u64,
+    pub closed_at: i64,
+}
+
 #[event]
 pub struct JurorSlashed {
     pub docket_id: u64,
