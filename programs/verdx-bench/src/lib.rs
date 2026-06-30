@@ -1495,6 +1495,84 @@ pub mod verdx_bench {
         });
         Ok(())
     }
+
+    /// Close an appeal round the operator stopped answering for.
+    ///
+    /// The ruling under appeal stays in force -- `docket.sealed_round` is not
+    /// touched -- and the appeal is recorded `DismissedUnheard` with
+    /// `heard = false`. Jurors may have revealed here, but no comparable
+    /// outcome was ever produced, and an appeal with no outcome cannot enter a
+    /// reversal denominator without pushing the published rate down for free.
+    pub fn force_close_appeal_round(ctx: Context<ForceCloseAppealRound>) -> Result<()> {
+        let panel = &ctx.accounts.panel;
+        require!(!panel.closed, BenchError::RoundClosed);
+        require_gt!(panel.round, 0, BenchError::RoundMismatch);
+        require!(
+            ctx.accounts.appeal.outcome.is_none(),
+            BenchError::AppealAlreadyResolved
+        );
+
+        let now = Clock::get()?.unix_timestamp;
+        let opens_at = panel
+            .reveal_deadline
+            .checked_add(ctx.accounts.bench.force_close_grace)
+            .ok_or(BenchError::MathOverflow)?;
+        require!(now > opens_at, BenchError::GracePeriodActive);
+
+        let refund = panel.reward_budget;
+        let docket_id = panel.docket_id;
+        let round = panel.round;
+        let revealed = panel.revealed;
+        let quorum = panel.quorum();
+        let was_sealable = revealed >= quorum;
+        let prior_outcome = ctx.accounts.appeal.prior_outcome;
+
+        debit_pda(
+            &ctx.accounts.docket.to_account_info(),
+            &ctx.accounts.appellant.to_account_info(),
+            refund,
+        )?;
+
+        let panel = &mut ctx.accounts.panel;
+        panel.closed = true;
+        panel.reward_budget = 0;
+
+        let appeal = &mut ctx.accounts.appeal;
+        appeal.outcome = Some(AppealOutcome::DismissedUnheard);
+        appeal.heard = false;
+        appeal.reversed_outcome = false;
+        appeal.decided_at = now;
+
+        let docket = &mut ctx.accounts.docket;
+        // The ruling under appeal survives an appeal that produced nothing.
+        docket.status = DocketStatus::Sealed;
+        docket.deposit_lamports = docket
+            .deposit_lamports
+            .checked_sub(refund)
+            .ok_or(BenchError::MathOverflow)?;
+
+        emit!(RoundForceClosed {
+            docket_id,
+            round,
+            revealed,
+            quorum,
+            was_sealable,
+            closed_by: ctx.accounts.closer.key(),
+            refunded_lamports: refund,
+            closed_at: now,
+        });
+        emit!(AppealResolved {
+            docket_id,
+            round,
+            outcome: AppealOutcome::DismissedUnheard,
+            heard: false,
+            reversed_outcome: false,
+            prior_outcome,
+            resulting_outcome: None,
+            decided_at: now,
+        });
+        Ok(())
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2005,4 +2083,34 @@ pub struct ForceCloseRound<'info> {
         bump = panel.bump
     )]
     pub panel: Account<'info, Panel>,
+}
+
+#[derive(Accounts)]
+pub struct ForceCloseAppealRound<'info> {
+    /// Anyone. See `ForceCloseRound::closer`.
+    pub closer: Signer<'info>,
+    /// CHECK: refund recipient, pinned to `appeal.appellant` by `has_one` below.
+    #[account(mut)]
+    pub appellant: UncheckedAccount<'info>,
+    #[account(seeds = [b"bench"], bump = bench.bump)]
+    pub bench: Account<'info, Bench>,
+    #[account(
+        mut,
+        seeds = [b"docket", docket.docket_id.to_le_bytes().as_ref()],
+        bump = docket.bump
+    )]
+    pub docket: Account<'info, Docket>,
+    #[account(
+        mut,
+        seeds = [b"panel", docket.docket_id.to_le_bytes().as_ref(), &[docket.round]],
+        bump = panel.bump
+    )]
+    pub panel: Account<'info, Panel>,
+    #[account(
+        mut,
+        seeds = [b"appeal", docket.docket_id.to_le_bytes().as_ref(), &[docket.round]],
+        bump = appeal.bump,
+        has_one = appellant
+    )]
+    pub appeal: Account<'info, Appeal>,
 }
