@@ -299,4 +299,325 @@ describe("verdx-bench", () => {
   });
 
   // ---- 1. majority ruling, with the minority preserved -------------------
+
+  describe("a 2:1 panel seals, and the dissent survives on chain", () => {
+    let docketId: number;
+    let composition: {
+      rosterHash: Buffer;
+      promptHash: Buffer;
+      salt: Buffer;
+    };
+    const panel = () => [
+      vote(jurors[0], ForClaimant, "a"),
+      vote(jurors[1], ForClaimant, "b"),
+      vote(jurors[2], ForRespondent, "c"),
+    ];
+
+    it("files, hears and seals", async () => {
+      docketId = await fileDocket({
+        evidence: "evidence-bundle-0",
+        criteria: "criteria-0",
+        disputeClass: "escrow-delivery",
+        deposit: MIN_DEPOSIT,
+      });
+
+      const opened = await openRound(docketId, 0, 3, "d0r0");
+      composition = {
+        rosterHash: opened.rosterHash,
+        promptHash: opened.promptHash,
+        salt: opened.salt,
+      };
+
+      for (const v of panel()) await commitVote(docketId, 0, v);
+
+      // Every seat is taken, so the commit phase is over and no later
+      // commitment can copy a revealed vote.
+      const mid = await program.account.panel.fetch(panelPda(docketId, 0));
+      assert.equal(mid.committed, 3);
+      assert.equal(mid.revealed, 0);
+
+      for (const v of panel()) await revealVote(docketId, 0, v);
+      await sealRound(docketId, 0, composition, "d0r0");
+
+      const ruling = await program.account.ruling.fetch(rulingPda(docketId, 0));
+      assert.ok(ruling.verdictKind.forClaimant, "majority is ForClaimant");
+      assert.equal(ruling.claimantBps, 0);
+      assert.isNull(ruling.unadjudicableReason);
+      assert.isFalse(ruling.noMajority);
+      assert.equal(ruling.revealedCount, 3);
+      assert.equal(ruling.dissentCount, 1, "exactly one juror was outside");
+      assert.equal(ruling.consensusBps, 6666, "2 of 3, floored");
+      assert.deepEqual(
+        Buffer.from(ruling.evidenceHash),
+        bytes32("evidence-bundle-0"),
+        "the seal commits the evidence it was decided on"
+      );
+
+      const docket = await program.account.docket.fetch(docketPda(docketId));
+      assert.ok(docket.status.sealed);
+      assert.equal(docket.sealedRound, 0);
+    });
+
+    it("keeps the minority opinion, with its own rationale and fingerprint", async () => {
+      await markDissents(docketId, 0, panel());
+
+      const dissenter = jurors[2];
+      const opinion = await program.account.jurorOpinion.fetch(
+        opinionPda(docketId, 0, dissenter.publicKey)
+      );
+
+      assert.isTrue(opinion.isDissent, "the losing opinion is flagged");
+      assert.isTrue(opinion.dissentMarked);
+      assert.ok(
+        opinion.outcome.kind.forRespondent,
+        "it still says what it said, not what the majority said"
+      );
+      assert.deepEqual(
+        Buffer.from(opinion.rationaleHash),
+        bytes32(`rationale:${docketId}:0:c`),
+        "the dissenter's own reasoning is preserved, not the majority's"
+      );
+      assert.deepEqual(
+        Buffer.from(opinion.modelFingerprint),
+        bytes32(`fingerprint:${dissenter.publicKey}`)
+      );
+
+      for (const winner of [jurors[0], jurors[1]]) {
+        const won = await program.account.jurorOpinion.fetch(
+          opinionPda(docketId, 0, winner.publicKey)
+        );
+        assert.isFalse(won.isDissent);
+        assert.isTrue(won.dissentMarked, "checked, and found to be a majority");
+      }
+
+      const record = await program.account.juror.fetch(
+        jurorPda(dissenter.publicKey)
+      );
+      assert.equal(record.dissents, 1, "per-model minority count moved");
+
+      const state = await program.account.bench.fetch(bench);
+      assert.equal(state.totalSealed.toNumber(), 1);
+      assert.equal(state.totalOpinions.toNumber(), 3);
+      assert.equal(state.totalDissentingOpinions.toNumber(), 1);
+      assert.equal(state.totalDissentingCases.toNumber(), 1);
+    });
+
+    it("pays the dissenter exactly what it pays the majority", async () => {
+      const ruling = await program.account.ruling.fetch(rulingPda(docketId, 0));
+      const expected = Math.floor(
+        Math.floor((MIN_DEPOSIT * JUROR_REWARD_BPS) / 10_000) / 3
+      );
+      assert.equal(ruling.rewardPerJuror.toNumber(), expected);
+      assert.isAbove(expected, 0);
+
+      const dissenter = jurors[2];
+      const before = await connection.getBalance(dissenter.publicKey);
+      await program.methods
+        .claimJurorReward()
+        .accountsPartial({
+          juror: dissenter.publicKey,
+          opinion: opinionPda(docketId, 0, dissenter.publicKey),
+          docket: docketPda(docketId),
+          ruling: rulingPda(docketId, 0),
+        })
+        .signers([dissenter])
+        .rpc();
+      const after = await connection.getBalance(dissenter.publicKey);
+
+      // Reward less the signature fee; the point is that it went up.
+      assert.isAbove(after, before, "a losing opinion is still paid");
+    });
+
+    // --- negative controls, run against the same sealed docket ------------
+
+    it("[negative] refuses to seal the same round twice", async () => {
+      const text = await expectFailure(
+        sealRound(docketId, 0, composition, "d0r0-rewrite"),
+        "already in use"
+      );
+      assert.include(text, "already in use");
+    });
+
+    it("[negative] refuses a reveal after the round is closed", async () => {
+      await expectFailure(
+        revealVote(docketId, 0, vote(jurors[3], ForRespondent, "late")),
+        "AccountNotInitialized"
+      );
+    });
+
+    it("[negative] refuses a reveal whose values do not match the commitment", async () => {
+      const other = await fileDocket({
+        evidence: "evidence-tamper",
+        criteria: "criteria-tamper",
+        disputeClass: "work-quality",
+        deposit: MIN_DEPOSIT,
+      });
+      await openRound(other, 0, 3, "tamper");
+      const honest = vote(jurors[0], ForClaimant, "honest");
+      // Fill the panel first. Reveals do not open until the commit phase is
+      // over, and attempting one earlier fails on the phase check instead of
+      // on the hash -- which would make this test green without ever
+      // exercising commitment verification.
+      await commitVote(other, 0, honest);
+      await commitVote(other, 0, vote(jurors[1], ForClaimant, "h2"));
+      await commitVote(other, 0, vote(jurors[2], ForClaimant, "h3"));
+
+      // Same juror, same salt, different verdict: the recomputed hash cannot
+      // reproduce the published commitment.
+      const swapped = { ...honest, kind: ForRespondent };
+      await expectFailure(revealVote(other, 0, swapped), "CommitmentMismatch");
+
+      // Control: the honest reveal of the same commitment does go through, so
+      // the check above rejected the tampering and not the whole code path.
+      await revealVote(other, 0, honest);
+      const panelState = await program.account.panel.fetch(panelPda(other, 0));
+      assert.equal(panelState.revealed, 1, "the honest reveal was accepted");
+    });
+
+    it("[negative] refuses a seal whose panel composition does not match the pre-commitment", async () => {
+      const other = await fileDocket({
+        evidence: "evidence-roster",
+        criteria: "criteria-roster",
+        disputeClass: "sla-breach",
+        deposit: MIN_DEPOSIT,
+      });
+      const real = await openRound(other, 0, 3, "roster-real");
+      const votes = [
+        vote(jurors[0], ForClaimant, "r1"),
+        vote(jurors[1], ForClaimant, "r2"),
+        vote(jurors[2], ForClaimant, "r3"),
+      ];
+      for (const v of votes) await commitVote(other, 0, v);
+      for (const v of votes) await revealVote(other, 0, v);
+
+      // A roster chosen after seeing the result cannot reproduce the hash the
+      // operator published before the panel ran.
+      await expectFailure(
+        sealRound(
+          other,
+          0,
+          {
+            rosterHash: bytes32("roster:convenient"),
+            promptHash: real.promptHash,
+            salt: real.salt,
+          },
+          "roster-swap"
+        ),
+        "CompositionMismatch"
+      );
+
+      // Control: the committed roster seals fine.
+      await sealRound(
+        other,
+        0,
+        {
+          rosterHash: real.rosterHash,
+          promptHash: real.promptHash,
+          salt: real.salt,
+        },
+        "roster-real"
+      );
+      const ruling = await program.account.ruling.fetch(rulingPda(other, 0));
+      assert.deepEqual(
+        Buffer.from(ruling.rosterHash),
+        bytes32("roster:roster-real")
+      );
+    });
+
+    it("[negative] refuses a seal from anyone but the bench authority", async () => {
+      const other = await fileDocket({
+        evidence: "evidence-authz",
+        criteria: "criteria-authz",
+        disputeClass: "refund-claim",
+        deposit: MIN_DEPOSIT,
+      });
+      const opened = await openRound(other, 0, 3, "authz");
+      const votes = [
+        vote(jurors[0], ForClaimant, "z1"),
+        vote(jurors[1], ForClaimant, "z2"),
+        vote(jurors[2], ForClaimant, "z3"),
+      ];
+      for (const v of votes) await commitVote(other, 0, v);
+      for (const v of votes) await revealVote(other, 0, v);
+
+      const intruder = jurors[4];
+      await expectFailure(
+        program.methods
+          .sealRuling(
+            Array.from(bytes32("hijack")),
+            Array.from(bytes32("hijack")),
+            Array.from(opened.rosterHash),
+            Array.from(opened.promptHash),
+            Array.from(opened.salt)
+          )
+          .accountsPartial({
+            authority: intruder.publicKey,
+            bench,
+            docket: docketPda(other),
+            panel: panelPda(other, 0),
+            ruling: rulingPda(other, 0),
+            systemProgram: SystemProgram.programId,
+          })
+          .signers([intruder])
+          .rpc(),
+        "ConstraintHasOne"
+      );
+
+      // Control: the real authority can still seal it.
+      await sealRound(
+        other,
+        0,
+        {
+          rosterHash: opened.rosterHash,
+          promptHash: opened.promptHash,
+          salt: opened.salt,
+        },
+        "authz"
+      );
+      const ruling = await program.account.ruling.fetch(rulingPda(other, 0));
+      assert.equal(ruling.sealedBy.toBase58(), authority.publicKey.toBase58());
+    });
+
+    it("[negative] refuses a claimant share on a label that has no share", async () => {
+      const other = await fileDocket({
+        evidence: "evidence-bps",
+        criteria: "criteria-bps",
+        disputeClass: "other",
+        deposit: MIN_DEPOSIT,
+      });
+      await openRound(other, 0, 3, "bps");
+      const v = vote(jurors[0], ForClaimant, "bps");
+      await commitVote(other, 0, v);
+      await commitVote(other, 0, vote(jurors[1], ForClaimant, "bps2"));
+      await commitVote(other, 0, vote(jurors[2], ForClaimant, "bps3"));
+
+      await expectFailure(
+        program.methods
+          .revealOpinion(
+            ForClaimant as any,
+            5_000,
+            null,
+            Array.from(voteMaterial(other, 0, v).rationaleHash),
+            Array.from(voteMaterial(other, 0, v).modelFingerprint),
+            Array.from(voteMaterial(other, 0, v).salt)
+          )
+          .accountsPartial({
+            juror: v.juror.publicKey,
+            opinion: opinionPda(other, 0, v.juror.publicKey),
+            panel: panelPda(other, 0),
+            jurorRecord: jurorPda(v.juror.publicKey),
+          })
+          .signers([v.juror])
+          .rpc(),
+        "BpsOnNonSplitVerdict"
+      );
+
+      // Control: the same juror, same commitment, share omitted.
+      await revealVote(other, 0, v);
+      const panelState = await program.account.panel.fetch(panelPda(other, 0));
+      assert.equal(panelState.revealed, 1);
+    });
+  });
+
+  // ---- 2. a juror who commits and never speaks --------------------------
 });
