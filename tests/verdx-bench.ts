@@ -620,4 +620,159 @@ describe("verdx-bench", () => {
   });
 
   // ---- 2. a juror who commits and never speaks --------------------------
+
+  describe("a juror who never reveals", () => {
+    let docketId: number;
+
+    it("still seals on the remaining majority, then slashes the absentee", async () => {
+      docketId = await fileDocket({
+        evidence: "evidence-absent",
+        criteria: "criteria-absent",
+        disputeClass: "bounty-completion",
+        deposit: MIN_DEPOSIT,
+      });
+      const opened = await openRound(docketId, 0, 3, "absent");
+
+      const speaking = [
+        vote(jurors[0], ForRespondent, "s1"),
+        vote(jurors[1], ForRespondent, "s2"),
+      ];
+      const silent = vote(jurors[2], ForClaimant, "silent");
+
+      for (const v of [...speaking, silent]) await commitVote(docketId, 0, v);
+      for (const v of speaking) await revealVote(docketId, 0, v);
+
+      // Two of three revealed, so the round is not over until its window is.
+      await expectFailure(
+        sealRound(
+          docketId,
+          0,
+          {
+            rosterHash: opened.rosterHash,
+            promptHash: opened.promptHash,
+            salt: opened.salt,
+          },
+          "absent-early"
+        ),
+        "RoundStillOpen"
+      );
+
+      await sleep(PAST_REVEAL_MS);
+
+      await sealRound(
+        docketId,
+        0,
+        {
+          rosterHash: opened.rosterHash,
+          promptHash: opened.promptHash,
+          salt: opened.salt,
+        },
+        "absent"
+      );
+
+      const ruling = await program.account.ruling.fetch(rulingPda(docketId, 0));
+      assert.ok(ruling.verdictKind.forRespondent);
+      assert.equal(ruling.panelSize, 3);
+      assert.equal(ruling.revealedCount, 2, "the silent juror is not a vote");
+      assert.equal(ruling.dissentCount, 0);
+      assert.equal(ruling.consensusBps, 10_000, "2 of 2 who spoke");
+    });
+
+    it("slashes a first offence at the first tier, never the whole bond", async () => {
+      const silent = jurors[2];
+      const opinion = opinionPda(docketId, 0, silent.publicKey);
+
+      const before = await program.account.jurorOpinion.fetch(opinion);
+      assert.isFalse(before.revealed);
+      assert.isFalse(before.slashed);
+      assert.equal(before.bondLamports.toNumber(), JUROR_BOND);
+
+      const treasuryBefore = await connection.getBalance(treasury.publicKey);
+      await program.methods
+        .slashAbsentJuror()
+        .accountsPartial({
+          treasury: treasury.publicKey,
+          bench,
+          opinion,
+          panel: panelPda(docketId, 0),
+          jurorRecord: jurorPda(silent.publicKey),
+        })
+        .rpc();
+      const treasuryAfter = await connection.getBalance(treasury.publicKey);
+
+      const expectedSlash = Math.floor((JUROR_BOND * 1_000) / 10_000);
+      assert.equal(treasuryAfter - treasuryBefore, expectedSlash);
+
+      const after = await program.account.jurorOpinion.fetch(opinion);
+      assert.isTrue(after.slashed);
+      assert.equal(after.bondLamports.toNumber(), JUROR_BOND - expectedSlash);
+      assert.isAbove(
+        after.bondLamports.toNumber(),
+        0,
+        "one missed reveal never costs the whole bond"
+      );
+
+      const record = await program.account.juror.fetch(
+        jurorPda(silent.publicKey)
+      );
+      assert.equal(record.strikes, 1);
+      assert.equal(record.slashedLamports.toNumber(), expectedSlash);
+    });
+
+    it("[negative] refuses to slash a juror who did reveal", async () => {
+      await expectFailure(
+        program.methods
+          .slashAbsentJuror()
+          .accountsPartial({
+            treasury: treasury.publicKey,
+            bench,
+            opinion: opinionPda(docketId, 0, jurors[0].publicKey),
+            panel: panelPda(docketId, 0),
+            jurorRecord: jurorPda(jurors[0].publicKey),
+          })
+          .rpc(),
+        "NotAbsent"
+      );
+    });
+
+    it("[negative] refuses to slash the same absence twice", async () => {
+      await expectFailure(
+        program.methods
+          .slashAbsentJuror()
+          .accountsPartial({
+            treasury: treasury.publicKey,
+            bench,
+            opinion: opinionPda(docketId, 0, jurors[2].publicKey),
+            panel: panelPda(docketId, 0),
+            jurorRecord: jurorPda(jurors[2].publicKey),
+          })
+          .rpc(),
+        "BondAlreadySettled"
+      );
+    });
+
+    it("returns what the slash left, without deleting the opinion", async () => {
+      const silent = jurors[2];
+      const opinion = opinionPda(docketId, 0, silent.publicKey);
+
+      await program.methods
+        .claimJurorBond()
+        .accountsPartial({
+          juror: silent.publicKey,
+          opinion,
+          panel: panelPda(docketId, 0),
+        })
+        .signers([silent])
+        .rpc();
+
+      // The account survives at its rent floor: draining it would let the
+      // runtime delete a record the archive is meant to keep.
+      const after = await program.account.jurorOpinion.fetch(opinion);
+      assert.isTrue(after.bondSettled);
+      const info = await connection.getAccountInfo(opinion);
+      assert.isNotNull(info, "the opinion account still exists");
+    });
+  });
+
+  // ---- 3. the panel declines, and the panel fails to converge ------------
 });
