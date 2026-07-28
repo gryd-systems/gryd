@@ -775,4 +775,295 @@ describe("verdx-bench", () => {
   });
 
   // ---- 3. the panel declines, and the panel fails to converge ------------
+
+  describe("Unadjudicable", () => {
+    it("seals when a majority says the case cannot be judged", async () => {
+      const docketId = await fileDocket({
+        evidence: "evidence-unadj",
+        criteria: "criteria-unadj",
+        disputeClass: "terms-interpretation",
+        deposit: MIN_DEPOSIT,
+      });
+      const opened = await openRound(docketId, 0, 3, "unadj");
+
+      const votes = [
+        vote(jurors[0], Unadjudicable, "u1", 0, InsufficientEvidence),
+        vote(jurors[1], Unadjudicable, "u2", 0, InsufficientEvidence),
+        vote(jurors[2], ForClaimant, "u3"),
+      ];
+      for (const v of votes) await commitVote(docketId, 0, v);
+      for (const v of votes) await revealVote(docketId, 0, v);
+      await sealRound(
+        docketId,
+        0,
+        {
+          rosterHash: opened.rosterHash,
+          promptHash: opened.promptHash,
+          salt: opened.salt,
+        },
+        "unadj"
+      );
+
+      const ruling = await program.account.ruling.fetch(rulingPda(docketId, 0));
+      assert.ok(ruling.verdictKind.unadjudicable);
+      assert.ok(
+        ruling.unadjudicableReason.insufficientEvidence,
+        "the reason the majority actually gave"
+      );
+      assert.isFalse(
+        ruling.noMajority,
+        "the panel agreed; it agreed the case cannot be judged"
+      );
+      assert.equal(ruling.dissentCount, 1);
+      assert.equal(ruling.claimantBps, 0);
+
+      const docket = await program.account.docket.fetch(docketPda(docketId));
+      assert.ok(docket.status.sealed, "it is sealed, but nobody won");
+    });
+
+    it("seals a three-way split as Unadjudicable rather than inventing a winner", async () => {
+      const docketId = await fileDocket({
+        evidence: "evidence-hung",
+        criteria: "criteria-hung",
+        disputeClass: "outcome-settlement",
+        deposit: MIN_DEPOSIT,
+      });
+      const opened = await openRound(docketId, 0, 3, "hung");
+
+      const votes = [
+        vote(jurors[0], ForClaimant, "h1"),
+        vote(jurors[1], ForRespondent, "h2"),
+        vote(jurors[2], Split, "h3", 4_000),
+      ];
+      for (const v of votes) await commitVote(docketId, 0, v);
+      for (const v of votes) await revealVote(docketId, 0, v);
+      await sealRound(
+        docketId,
+        0,
+        {
+          rosterHash: opened.rosterHash,
+          promptHash: opened.promptHash,
+          salt: opened.salt,
+        },
+        "hung"
+      );
+
+      const ruling = await program.account.ruling.fetch(rulingPda(docketId, 0));
+      assert.ok(ruling.verdictKind.unadjudicable);
+      assert.isTrue(ruling.noMajority, "flagged as a failure to converge");
+      assert.ok(ruling.unadjudicableReason.ambiguousStandard);
+      assert.equal(ruling.consensusBps, 3333, "1 of 3, floored");
+      assert.equal(ruling.dissentCount, 2);
+
+      // Each of the three positions is still readable, including the split's
+      // exact division. No tie-break overwrote anyone.
+      const split = await program.account.jurorOpinion.fetch(
+        opinionPda(docketId, 0, jurors[2].publicKey)
+      );
+      assert.ok(split.outcome.kind.split);
+      assert.equal(split.outcome.claimantBps, 4_000);
+
+      await markDissents(docketId, 0, votes);
+      for (const v of votes) {
+        const opinion = await program.account.jurorOpinion.fetch(
+          opinionPda(docketId, 0, v.juror.publicKey)
+        );
+        assert.isTrue(
+          opinion.isDissent,
+          "with no majority, nobody is in the majority"
+        );
+      }
+    });
+  });
+
+  // ---- 4. a case nobody could hear --------------------------------------
+
+  describe("a round that never reached quorum", () => {
+    it("is dismissed, refunded, and is not a verdict", async () => {
+      const docketId = await fileDocket({
+        evidence: "evidence-dismiss",
+        criteria: "criteria-dismiss",
+        disputeClass: "other",
+        deposit: MIN_DEPOSIT,
+      });
+      await openRound(docketId, 0, 3, "dismiss");
+
+      const lone = vote(jurors[0], ForClaimant, "lone");
+      await commitVote(docketId, 0, lone);
+      await commitVote(docketId, 0, vote(jurors[1], ForClaimant, "q2"));
+      await commitVote(docketId, 0, vote(jurors[2], ForClaimant, "q3"));
+      await revealVote(docketId, 0, lone);
+
+      await sleep(PAST_REVEAL_MS);
+
+      const sealedBefore = (
+        await program.account.bench.fetch(bench)
+      ).totalSealed.toNumber();
+      const filerBefore = await connection.getBalance(filer.publicKey);
+
+      await program.methods
+        .dismissDocket()
+        .accountsPartial({
+          authority: authority.publicKey,
+          filer: filer.publicKey,
+          bench,
+          docket: docketPda(docketId),
+          panel: panelPda(docketId, 0),
+        })
+        .signers([authority])
+        .rpc();
+
+      const docket = await program.account.docket.fetch(docketPda(docketId));
+      assert.ok(docket.status.dismissed);
+
+      const filerAfter = await connection.getBalance(filer.publicKey);
+      assert.equal(
+        filerAfter - filerBefore,
+        MIN_DEPOSIT,
+        "the filing bond comes back"
+      );
+
+      const sealedAfter = (
+        await program.account.bench.fetch(bench)
+      ).totalSealed.toNumber();
+      assert.equal(
+        sealedAfter,
+        sealedBefore,
+        "a dismissal is not a sealed case and must not enter that denominator"
+      );
+    });
+  });
+
+  // ---- 5. appeal ---------------------------------------------------------
+
+  describe("appeal", () => {
+    it("re-hears on a wider panel and records what changed", async () => {
+      const docketId = await fileDocket({
+        evidence: "evidence-appeal",
+        criteria: "criteria-appeal",
+        disputeClass: "escrow-delivery",
+        deposit: MIN_DEPOSIT,
+        payer: appellant,
+      });
+
+      const first = await openRound(docketId, 0, 3, "ap-r0");
+      const round0 = [
+        vote(jurors[0], ForClaimant, "a1"),
+        vote(jurors[1], ForClaimant, "a2"),
+        vote(jurors[2], ForRespondent, "a3"),
+      ];
+      for (const v of round0) await commitVote(docketId, 0, v);
+      for (const v of round0) await revealVote(docketId, 0, v);
+      await sealRound(
+        docketId,
+        0,
+        {
+          rosterHash: first.rosterHash,
+          promptHash: first.promptHash,
+          salt: first.salt,
+        },
+        "ap-r0"
+      );
+
+      const docketState = await program.account.docket.fetch(
+        docketPda(docketId)
+      );
+      const required =
+        docketState.depositLamports.toNumber() * 2;
+
+      // [negative] an under-funded appeal is refused before anything moves.
+      await expectFailure(
+        program.methods
+          .fileAppeal(new anchor.BN(required - 1))
+          .accountsPartial({
+            appellant: appellant.publicKey,
+            bench,
+            docket: docketPda(docketId),
+            priorRuling: rulingPda(docketId, 0),
+            appeal: appealPda(docketId, 1),
+            systemProgram: SystemProgram.programId,
+          })
+          .signers([appellant])
+          .rpc(),
+        "AppealDepositTooSmall"
+      );
+
+      await program.methods
+        .fileAppeal(new anchor.BN(required))
+        .accountsPartial({
+          appellant: appellant.publicKey,
+          bench,
+          docket: docketPda(docketId),
+          priorRuling: rulingPda(docketId, 0),
+          appeal: appealPda(docketId, 1),
+          systemProgram: SystemProgram.programId,
+        })
+        .signers([appellant])
+        .rpc();
+
+      // [negative] the appeal panel has to be wider than the one it reviews.
+      await expectFailure(
+        openRound(docketId, 1, 3, "ap-narrow"),
+        "AppealPanelNotWider"
+      );
+
+      const second = await openRound(docketId, 1, 5, "ap-r1");
+      const round1 = [
+        vote(jurors[0], ForRespondent, "b1"),
+        vote(jurors[1], ForRespondent, "b2"),
+        vote(jurors[2], ForRespondent, "b3"),
+        vote(jurors[3], ForClaimant, "b4"),
+        vote(jurors[4], ForClaimant, "b5"),
+      ];
+      for (const v of round1) await commitVote(docketId, 1, v);
+      for (const v of round1) await revealVote(docketId, 1, v);
+      await sealRound(
+        docketId,
+        1,
+        {
+          rosterHash: second.rosterHash,
+          promptHash: second.promptHash,
+          salt: second.salt,
+        },
+        "ap-r1"
+      );
+
+      await program.methods
+        .resolveAppeal()
+        .accountsPartial({
+          bench,
+          appeal: appealPda(docketId, 1),
+          priorRuling: rulingPda(docketId, 0),
+          ruling: rulingPda(docketId, 1),
+        })
+        .rpc();
+
+      const appeal = await program.account.appeal.fetch(appealPda(docketId, 1));
+      assert.ok(appeal.outcome.reversed, "the outcome value changed");
+      assert.isTrue(appeal.heard);
+      assert.isTrue(appeal.reversedOutcome);
+      assert.ok(appeal.priorOutcome.kind.forClaimant);
+      assert.ok(appeal.resultingOutcome.kind.forRespondent);
+
+      // The original ruling is untouched and still readable beside its
+      // replacement. That is the only correction path this program has.
+      const original = await program.account.ruling.fetch(
+        rulingPda(docketId, 0)
+      );
+      assert.ok(original.verdictKind.forClaimant);
+      assert.equal(original.round, 0);
+      assert.equal(original.panelSize, 3);
+
+      const revised = await program.account.ruling.fetch(rulingPda(docketId, 1));
+      assert.ok(revised.verdictKind.forRespondent);
+      assert.equal(revised.panelSize, 5);
+      assert.equal(revised.dissentCount, 2);
+
+      const state = await program.account.bench.fetch(bench);
+      assert.equal(state.totalAppealsHeard.toNumber(), 1);
+      assert.equal(state.totalAppealsReversed.toNumber(), 1);
+    });
+  });
+
+  // ---- 6. arithmetic and configuration guards ---------------------------
 });
