@@ -1066,4 +1066,392 @@ describe("verdx-bench", () => {
   });
 
   // ---- 6. arithmetic and configuration guards ---------------------------
+
+  describe("guards", () => {
+    it("[negative] refuses a deposit below the bench minimum", async () => {
+      const before = await program.account.bench.fetch(bench);
+      const docketId = before.docketCounter.toNumber();
+      await expectFailure(
+        program.methods
+          .fileDocket(
+            Array.from(bytes32("e")),
+            Array.from(bytes32("c")),
+            "other",
+            Keypair.generate().publicKey,
+            Keypair.generate().publicKey,
+            new anchor.BN(MIN_DEPOSIT - 1)
+          )
+          .accountsPartial({
+            filer: filer.publicKey,
+            bench,
+            docket: docketPda(docketId),
+            systemProgram: SystemProgram.programId,
+          })
+          .signers([filer])
+          .rpc(),
+        "DepositBelowMinimum"
+      );
+    });
+
+    it("[negative] refuses a panel outside the allowed range", async () => {
+      const docketId = await fileDocket({
+        evidence: "evidence-range",
+        criteria: "criteria-range",
+        disputeClass: "other",
+        deposit: MIN_DEPOSIT,
+      });
+      await expectFailure(openRound(docketId, 0, 2, "too-small"), "PanelSizeOutOfRange");
+      await expectFailure(openRound(docketId, 0, 10, "too-big"), "PanelSizeOutOfRange");
+      // Control: a legal size opens.
+      await openRound(docketId, 0, 3, "in-range");
+      const panelState = await program.account.panel.fetch(
+        panelPda(docketId, 0)
+      );
+      assert.equal(panelState.panelSize, 3);
+    });
+
+    it("records a bench revision instead of editing the roster in place", async () => {
+      await program.methods
+        .updateBenchRevision(
+          Array.from(bytes32("roster-v2")),
+          Array.from(bytes32("prompt-v2")),
+          5,
+          Array.from(bytes32("note-v2"))
+        )
+        .accountsPartial({
+          authority: authority.publicKey,
+          bench,
+          revision: anchor.web3.PublicKey.findProgramAddressSync(
+            [Buffer.from("revision"), Buffer.from([1, 0, 0, 0])],
+            program.programId
+          )[0],
+          systemProgram: SystemProgram.programId,
+        })
+        .signers([authority])
+        .rpc();
+
+      const state = await program.account.bench.fetch(bench);
+      assert.equal(state.currentRevision, 1);
+      assert.equal(state.defaultPanelSize, 5);
+    });
+  });
+  // ---- 7. escape hatches: the operator stopped answering -----------------
+
+  describe("escape hatches", () => {
+    it("[negative] refuses a withdrawal inside the grace period", async () => {
+      const docketId = await fileDocket({
+        evidence: "evidence-withdraw",
+        criteria: "criteria-withdraw",
+        disputeClass: "other",
+        deposit: MIN_DEPOSIT,
+      });
+      // Immediately: the operator has not had its window yet.
+      await expectFailure(
+        program.methods
+          .withdrawDocket()
+          .accountsPartial({
+            filer: filer.publicKey,
+            bench,
+            docket: docketPda(docketId),
+          })
+          .signers([filer])
+          .rpc(),
+        "GracePeriodActive"
+      );
+
+      // Control: the same call succeeds once the grace has elapsed, so the
+      // rejection above was the clock and not a broken account list.
+      await sleep((FILED_WITHDRAW_GRACE + 3) * 1000);
+
+      const sealedBefore = (
+        await program.account.bench.fetch(bench)
+      ).totalSealed.toNumber();
+      const before = await connection.getBalance(filer.publicKey);
+
+      await program.methods
+        .withdrawDocket()
+        .accountsPartial({
+          filer: filer.publicKey,
+          bench,
+          docket: docketPda(docketId),
+        })
+        .signers([filer])
+        .rpc();
+
+      const after = await connection.getBalance(filer.publicKey);
+      const docket = await program.account.docket.fetch(docketPda(docketId));
+
+      assert.ok(docket.status.dismissed, "a withdrawn docket is not a verdict");
+      assert.equal(docket.unbudgetedLamports.toNumber(), 0);
+      assert.isAbove(after, before, "the filing bond came back");
+
+      const sealedAfter = (
+        await program.account.bench.fetch(bench)
+      ).totalSealed.toNumber();
+      assert.equal(
+        sealedAfter,
+        sealedBefore,
+        "a withdrawal must not enter the sealed-case denominator"
+      );
+    });
+
+    it("[negative] refuses a withdrawal once a round has opened", async () => {
+      const docketId = await fileDocket({
+        evidence: "evidence-opened",
+        criteria: "criteria-opened",
+        disputeClass: "other",
+        deposit: MIN_DEPOSIT,
+      });
+      await openRound(docketId, 0, 3, "opened");
+      await sleep((FILED_WITHDRAW_GRACE + 2) * 1000);
+
+      // Jurors can post bonds against this case from the moment a round opens,
+      // so the filer no longer gets to pull it out from under them.
+      await expectFailure(
+        program.methods
+          .withdrawDocket()
+          .accountsPartial({
+            filer: filer.publicKey,
+            bench,
+            docket: docketPda(docketId),
+          })
+          .signers([filer])
+          .rpc(),
+        "InvalidDocketStatus"
+      );
+    });
+
+    it("[negative] refuses a withdrawal by anyone but the filer", async () => {
+      const docketId = await fileDocket({
+        evidence: "evidence-notfiler",
+        criteria: "criteria-notfiler",
+        disputeClass: "other",
+        deposit: MIN_DEPOSIT,
+      });
+      await sleep((FILED_WITHDRAW_GRACE + 2) * 1000);
+
+      await expectFailure(
+        program.methods
+          .withdrawDocket()
+          .accountsPartial({
+            filer: appellant.publicKey,
+            bench,
+            docket: docketPda(docketId),
+          })
+          .signers([appellant])
+          .rpc(),
+        "ConstraintHasOne"
+      );
+
+      // Control: the real filer still can.
+      await program.methods
+        .withdrawDocket()
+        .accountsPartial({ filer: filer.publicKey, bench, docket: docketPda(docketId) })
+        .signers([filer])
+        .rpc();
+      const docket = await program.account.docket.fetch(docketPda(docketId));
+      assert.ok(docket.status.dismissed);
+    });
+
+    it("force-closes an abandoned round so juror bonds move again", async () => {
+      const docketId = await fileDocket({
+        evidence: "evidence-abandoned",
+        criteria: "criteria-abandoned",
+        disputeClass: "sla-breach",
+        deposit: MIN_DEPOSIT,
+      });
+      await openRound(docketId, 0, 3, "abandoned");
+
+      const votes = [
+        vote(jurors[0], ForClaimant, "ab1"),
+        vote(jurors[1], ForClaimant, "ab2"),
+        vote(jurors[3], ForClaimant, "ab3"),
+      ];
+      for (const v of votes) await commitVote(docketId, 0, v);
+      // Two of three reveal: quorum for a 3-panel is 2, so this round COULD
+      // have been sealed. It is abandoned anyway -- that is the case this
+      // instruction exists for.
+      await revealVote(docketId, 0, votes[0]);
+      await revealVote(docketId, 0, votes[1]);
+
+      await expectFailure(
+        program.methods
+          .forceCloseRound()
+          .accountsPartial({
+            closer: appellant.publicKey,
+            filer: filer.publicKey,
+            bench,
+            docket: docketPda(docketId),
+            panel: panelPda(docketId, 0),
+          })
+          .signers([appellant])
+          .rpc(),
+        "GracePeriodActive"
+      );
+
+      // Before the close, the bond is locked behind panel.closed.
+      await expectFailure(
+        program.methods
+          .claimJurorBond()
+          .accountsPartial({
+            juror: jurors[0].publicKey,
+            opinion: opinionPda(docketId, 0, jurors[0].publicKey),
+            panel: panelPda(docketId, 0),
+          })
+          .signers([jurors[0]])
+          .rpc(),
+        "RoundStillOpen"
+      );
+
+      await sleep(PAST_FORCE_CLOSE_MS);
+
+      const filerBefore = await connection.getBalance(filer.publicKey);
+      // Closed by a wallet that is neither the authority nor the filer nor a
+      // juror. That is the whole point: no privileged party is required.
+      await program.methods
+        .forceCloseRound()
+        .accountsPartial({
+          closer: appellant.publicKey,
+          filer: filer.publicKey,
+          bench,
+          docket: docketPda(docketId),
+          panel: panelPda(docketId, 0),
+        })
+        .signers([appellant])
+        .rpc();
+      const filerAfter = await connection.getBalance(filer.publicKey);
+
+      const panelState = await program.account.panel.fetch(panelPda(docketId, 0));
+      assert.isTrue(panelState.closed);
+      assert.equal(panelState.rewardBudget.toNumber(), 0);
+
+      const docket = await program.account.docket.fetch(docketPda(docketId));
+      assert.ok(docket.status.dismissed);
+      assert.equal(
+        filerAfter - filerBefore,
+        MIN_DEPOSIT,
+        "the deposit went back to the filer, not to the operator"
+      );
+
+      // The actual liveness fix: bonds move without the authority.
+      const jurorBefore = await connection.getBalance(jurors[0].publicKey);
+      await program.methods
+        .claimJurorBond()
+        .accountsPartial({
+          juror: jurors[0].publicKey,
+          opinion: opinionPda(docketId, 0, jurors[0].publicKey),
+          panel: panelPda(docketId, 0),
+        })
+        .signers([jurors[0]])
+        .rpc();
+      const jurorAfter = await connection.getBalance(jurors[0].publicKey);
+      assert.isAbove(jurorAfter, jurorBefore, "the bond came back");
+
+      // The opinion still exists. A force close unlocks money; it does not
+      // erase what the panel said.
+      const opinion = await program.account.jurorOpinion.fetch(
+        opinionPda(docketId, 0, jurors[0].publicKey)
+      );
+      assert.isTrue(opinion.revealed);
+      assert.ok(opinion.outcome.kind.forClaimant);
+    });
+
+    it("force-closes an abandoned appeal round, leaving the prior ruling in force", async () => {
+      const docketId = await fileDocket({
+        evidence: "evidence-abandoned-appeal",
+        criteria: "criteria-abandoned-appeal",
+        disputeClass: "escrow-delivery",
+        deposit: MIN_DEPOSIT,
+        payer: appellant,
+      });
+
+      const first = await openRound(docketId, 0, 3, "aa-r0");
+      const round0 = [
+        vote(jurors[0], ForClaimant, "aa1"),
+        vote(jurors[1], ForClaimant, "aa2"),
+        vote(jurors[2], ForRespondent, "aa3"),
+      ];
+      for (const v of round0) await commitVote(docketId, 0, v);
+      for (const v of round0) await revealVote(docketId, 0, v);
+      await sealRound(
+        docketId,
+        0,
+        { rosterHash: first.rosterHash, promptHash: first.promptHash, salt: first.salt },
+        "aa-r0"
+      );
+
+      const state = await program.account.docket.fetch(docketPda(docketId));
+      const required = state.depositLamports.toNumber() * 2;
+      await program.methods
+        .fileAppeal(new anchor.BN(required))
+        .accountsPartial({
+          appellant: appellant.publicKey,
+          bench,
+          docket: docketPda(docketId),
+          priorRuling: rulingPda(docketId, 0),
+          appeal: appealPda(docketId, 1),
+          systemProgram: SystemProgram.programId,
+        })
+        .signers([appellant])
+        .rpc();
+
+      await openRound(docketId, 1, 5, "aa-r1");
+      const round1 = [
+        vote(jurors[0], ForRespondent, "ab1"),
+        vote(jurors[1], ForRespondent, "ab2"),
+        vote(jurors[2], ForRespondent, "ab3"),
+        vote(jurors[3], ForRespondent, "ab4"),
+        vote(jurors[4], ForRespondent, "ab5"),
+      ];
+      // All five seats filled, which closes the commit phase; then three of
+      // them speak. Quorum for a 5-panel is 3, so this round had the votes to
+      // be sealed and was abandoned with them.
+      for (const v of round1) await commitVote(docketId, 1, v);
+      for (const v of round1.slice(0, 3)) await revealVote(docketId, 1, v);
+
+      await sleep(PAST_FORCE_CLOSE_MS);
+
+      const appellantBefore = await connection.getBalance(appellant.publicKey);
+      await program.methods
+        .forceCloseAppealRound()
+        .accountsPartial({
+          closer: filer.publicKey,
+          appellant: appellant.publicKey,
+          bench,
+          docket: docketPda(docketId),
+          panel: panelPda(docketId, 1),
+          appeal: appealPda(docketId, 1),
+        })
+        .signers([filer])
+        .rpc();
+      const appellantAfter = await connection.getBalance(appellant.publicKey);
+
+      const appeal = await program.account.appeal.fetch(appealPda(docketId, 1));
+      assert.ok(appeal.outcome.dismissedUnheard);
+      assert.isFalse(appeal.heard, "no comparable outcome was ever produced");
+      assert.isFalse(appeal.reversedOutcome);
+      assert.isAbove(appellantAfter, appellantBefore, "the appeal deposit came back");
+
+      const docket = await program.account.docket.fetch(docketPda(docketId));
+      assert.ok(docket.status.sealed, "the docket returns to its sealed state");
+      assert.equal(docket.sealedRound, 0, "the ruling in force is still round 0");
+
+      // The original ruling is untouched and still readable.
+      const original = await program.account.ruling.fetch(rulingPda(docketId, 0));
+      assert.ok(original.verdictKind.forClaimant);
+      assert.equal(original.round, 0);
+
+      // No ruling was created for the abandoned round.
+      const abandoned = await connection.getAccountInfo(rulingPda(docketId, 1));
+      assert.isNull(abandoned, "a force close never invents a ruling");
+
+      // heard=false keeps it out of the reversal denominator.
+      const benchState = await program.account.bench.fetch(bench);
+      assert.equal(
+        benchState.totalAppealsHeard.toNumber(),
+        1,
+        "still only the one appeal that was actually heard"
+      );
+    });
+  });
 });
