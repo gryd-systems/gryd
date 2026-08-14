@@ -1,0 +1,4026 @@
+{
+  "address": "Y52J7kJcqph4PxWyru5W4eqb9pJw8FdMHxsWVM3xhLW",
+  "metadata": {
+    "name": "verdx_bench",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "Created with Anchor"
+  },
+  "instructions": [
+    {
+      "name": "claim_juror_bond",
+      "docs": [
+        "Return whatever is left of a juror's bond once the round is closed.",
+        "",
+        "The opinion account itself is never closed -- draining it to zero would",
+        "let the runtime delete a minority opinion the archive is meant to keep.",
+        "Only the balance above the rent floor moves."
+      ],
+      "discriminator": [
+        220,
+        30,
+        85,
+        35,
+        107,
+        183,
+        164,
+        40
+      ],
+      "accounts": [
+        {
+          "name": "juror",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "opinion",
+          "writable": true
+        },
+        {
+          "name": "panel"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "claim_juror_reward",
+      "docs": [
+        "Pay one juror's share of the round's reward pool.",
+        "",
+        "Every juror who revealed is paid the same amount whether or not their",
+        "opinion carried the day."
+      ],
+      "discriminator": [
+        220,
+        82,
+        126,
+        176,
+        119,
+        103,
+        33,
+        25
+      ],
+      "accounts": [
+        {
+          "name": "juror",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "opinion",
+          "writable": true
+        },
+        {
+          "name": "docket",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  111,
+                  99,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "opinion.docket_id",
+                "account": "JurorOpinion"
+              }
+            ]
+          }
+        },
+        {
+          "name": "ruling",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "commit_opinion",
+      "docs": [
+        "Publish a sealed opinion.",
+        "",
+        "The commitment is opaque, so jurors deliberating in the same round learn",
+        "nothing from each other -- which is the only independence property this",
+        "program can actually enforce. It does not make the models independent of",
+        "one another; correlated error across models is not something any amount",
+        "of protocol design removes."
+      ],
+      "discriminator": [
+        138,
+        6,
+        28,
+        113,
+        194,
+        102,
+        47,
+        106
+      ],
+      "accounts": [
+        {
+          "name": "juror",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "bench",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  101,
+                  110,
+                  99,
+                  104
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "docket",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  111,
+                  99,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "docket.docket_id",
+                "account": "Docket"
+              }
+            ]
+          }
+        },
+        {
+          "name": "panel",
+          "writable": true
+        },
+        {
+          "name": "juror_record",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  106,
+                  117,
+                  114,
+                  111,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "juror"
+              }
+            ]
+          }
+        },
+        {
+          "name": "opinion",
+          "writable": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "commitment",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "dismiss_appeal_unheard",
+      "docs": [
+        "Close an appeal round that never reached a quorum.",
+        "",
+        "The deposit goes back and the ruling under appeal stays in force. The",
+        "appeal is recorded as `DismissedUnheard` and stays out of the reversal",
+        "denominator: no wider panel ever looked at this case, and counting it",
+        "would push the published reversal rate down for free."
+      ],
+      "discriminator": [
+        43,
+        44,
+        226,
+        213,
+        224,
+        155,
+        186,
+        168
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true,
+          "relations": [
+            "bench"
+          ]
+        },
+        {
+          "name": "appellant",
+          "writable": true,
+          "relations": [
+            "appeal"
+          ]
+        },
+        {
+          "name": "bench",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  101,
+                  110,
+                  99,
+                  104
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "docket",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  111,
+                  99,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "docket.docket_id",
+                "account": "Docket"
+              }
+            ]
+          }
+        },
+        {
+          "name": "panel",
+          "writable": true
+        },
+        {
+          "name": "appeal",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "dismiss_docket",
+      "docs": [
+        "Close an original hearing that never reached a quorum.",
+        "",
+        "Dismissal is not a verdict. A case nobody could rule on and a case ruled",
+        "a draw are different facts, and only the second one belongs in a",
+        "denominator that divides by sealed cases."
+      ],
+      "discriminator": [
+        195,
+        54,
+        223,
+        59,
+        188,
+        121,
+        105,
+        22
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true,
+          "relations": [
+            "bench"
+          ]
+        },
+        {
+          "name": "filer",
+          "writable": true,
+          "relations": [
+            "docket"
+          ]
+        },
+        {
+          "name": "bench",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  101,
+                  110,
+                  99,
+                  104
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "docket",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  111,
+                  99,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "docket.docket_id",
+                "account": "Docket"
+              }
+            ]
+          }
+        },
+        {
+          "name": "panel",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "enroll_juror",
+      "docs": [
+        "Seat a model on the bench."
+      ],
+      "discriminator": [
+        74,
+        14,
+        250,
+        242,
+        74,
+        100,
+        165,
+        10
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "bench"
+          ]
+        },
+        {
+          "name": "juror"
+        },
+        {
+          "name": "bench",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  101,
+                  110,
+                  99,
+                  104
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "juror_record",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  106,
+                  117,
+                  114,
+                  111,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "juror"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "model_id_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "lens_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "file_appeal",
+      "docs": [
+        "Ask for a wider panel.",
+        "",
+        "The deposit escalates with each round. Appeals are capped, because an",
+        "unlimited right to re-roll lets the better funded party grind until a",
+        "panel drifts their way, which is the exact failure appeals exist to",
+        "correct."
+      ],
+      "discriminator": [
+        254,
+        237,
+        206,
+        155,
+        40,
+        232,
+        240,
+        211
+      ],
+      "accounts": [
+        {
+          "name": "appellant",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "bench",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  101,
+                  110,
+                  99,
+                  104
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "docket",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  111,
+                  99,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "docket.docket_id",
+                "account": "Docket"
+              }
+            ]
+          }
+        },
+        {
+          "name": "prior_ruling"
+        },
+        {
+          "name": "appeal",
+          "writable": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "deposit_lamports",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "file_docket",
+      "docs": [
+        "File a dispute.",
+        "",
+        "The filer commits an evidence hash and a judging-criteria hash up front.",
+        "Both are immutable once written -- no instruction in this program",
+        "rewrites them -- so post-hoc evidence swapping has no code path. The",
+        "filing bond is escrowed in the docket PDA."
+      ],
+      "discriminator": [
+        121,
+        109,
+        161,
+        200,
+        103,
+        251,
+        111,
+        117
+      ],
+      "accounts": [
+        {
+          "name": "filer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "bench",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  101,
+                  110,
+                  99,
+                  104
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "docket",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  111,
+                  99,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bench.docket_counter",
+                "account": "Bench"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "evidence_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "criteria_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "dispute_class",
+          "type": "string"
+        },
+        {
+          "name": "claimant",
+          "type": "pubkey"
+        },
+        {
+          "name": "respondent",
+          "type": "pubkey"
+        },
+        {
+          "name": "deposit_lamports",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "force_close_appeal_round",
+      "docs": [
+        "Close an appeal round the operator stopped answering for.",
+        "",
+        "The ruling under appeal stays in force -- `docket.sealed_round` is not",
+        "touched -- and the appeal is recorded `DismissedUnheard` with",
+        "`heard = false`. Jurors may have revealed here, but no comparable",
+        "outcome was ever produced, and an appeal with no outcome cannot enter a",
+        "reversal denominator without pushing the published rate down for free."
+      ],
+      "discriminator": [
+        154,
+        135,
+        104,
+        141,
+        3,
+        112,
+        130,
+        149
+      ],
+      "accounts": [
+        {
+          "name": "closer",
+          "docs": [
+            "Anyone. See `ForceCloseRound::closer`."
+          ],
+          "signer": true
+        },
+        {
+          "name": "appellant",
+          "writable": true,
+          "relations": [
+            "appeal"
+          ]
+        },
+        {
+          "name": "bench",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  101,
+                  110,
+                  99,
+                  104
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "docket",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  111,
+                  99,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "docket.docket_id",
+                "account": "Docket"
+              }
+            ]
+          }
+        },
+        {
+          "name": "panel",
+          "writable": true
+        },
+        {
+          "name": "appeal",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "force_close_round",
+      "docs": [
+        "Close an original round the operator stopped answering for.",
+        "",
+        "Callable by anyone once the reveal deadline plus the bench's grace has",
+        "passed, and deliberately callable **even when the round had the votes to",
+        "be sealed** -- an abandoned round with a quorum is the case this exists",
+        "for. It cannot seal in the operator's place: sealing requires the panel",
+        "composition preimage, which only the operator holds, so no ruling can be",
+        "produced here and none is invented.",
+        "",
+        "Jurors get their bonds back but no reward: a reward share lives on a",
+        "`Ruling`, and no ruling exists. That asymmetry is real and is documented",
+        "rather than hidden -- an abandoned round costs jurors their work, which",
+        "is one more reason the grace period is long."
+      ],
+      "discriminator": [
+        141,
+        103,
+        223,
+        66,
+        159,
+        228,
+        54,
+        218
+      ],
+      "accounts": [
+        {
+          "name": "closer",
+          "docs": [
+            "Anyone. Present so the event can name who unwound the round, and to pay",
+            "the fee -- not as an authorisation check."
+          ],
+          "signer": true
+        },
+        {
+          "name": "filer",
+          "writable": true,
+          "relations": [
+            "docket"
+          ]
+        },
+        {
+          "name": "bench",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  101,
+                  110,
+                  99,
+                  104
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "docket",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  111,
+                  99,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "docket.docket_id",
+                "account": "Docket"
+              }
+            ]
+          }
+        },
+        {
+          "name": "panel",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "initialize_bench",
+      "docs": [
+        "Create the singleton bench: authority, treasury, economic parameters,",
+        "and the monotonic case-number counter. The bench is the only minter of",
+        "case numbers, so the docket sequence is gap-free and collision-free."
+      ],
+      "discriminator": [
+        73,
+        240,
+        36,
+        54,
+        58,
+        102,
+        52,
+        69
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "bench",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  101,
+                  110,
+                  99,
+                  104
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "treasury",
+          "type": "pubkey"
+        },
+        {
+          "name": "min_deposit_lamports",
+          "type": "u64"
+        },
+        {
+          "name": "default_panel_size",
+          "type": "u8"
+        },
+        {
+          "name": "juror_bond_lamports",
+          "type": "u64"
+        },
+        {
+          "name": "juror_reward_bps",
+          "type": "u16"
+        },
+        {
+          "name": "filed_withdraw_grace",
+          "type": "i64"
+        },
+        {
+          "name": "force_close_grace",
+          "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "mark_dissent",
+      "docs": [
+        "Flag one revealed opinion as a minority position.",
+        "",
+        "Permissionless and deterministic: the program compares the opinion to",
+        "the sealed outcome itself, so no caller gets to assert who dissented.",
+        "The opinion account already holds the dissent; this materialises the",
+        "flag and the per-juror counter that the roster statistics read."
+      ],
+      "discriminator": [
+        84,
+        149,
+        180,
+        113,
+        17,
+        19,
+        244,
+        62
+      ],
+      "accounts": [
+        {
+          "name": "bench",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  101,
+                  110,
+                  99,
+                  104
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "opinion",
+          "writable": true
+        },
+        {
+          "name": "ruling"
+        },
+        {
+          "name": "juror_record",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  106,
+                  117,
+                  114,
+                  111,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "opinion.juror",
+                "account": "JurorOpinion"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "open_round",
+      "docs": [
+        "Open a hearing: publish the commit and reveal windows and the",
+        "operator's pre-commitment to the panel composition.",
+        "",
+        "This runs before any model is called. The composition preimage is",
+        "checked when the ruling is sealed."
+      ],
+      "discriminator": [
+        66,
+        235,
+        123,
+        240,
+        8,
+        35,
+        185,
+        159
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "bench"
+          ]
+        },
+        {
+          "name": "bench",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  101,
+                  110,
+                  99,
+                  104
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "docket",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  111,
+                  99,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "docket.docket_id",
+                "account": "Docket"
+              }
+            ]
+          }
+        },
+        {
+          "name": "panel",
+          "writable": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "panel_size",
+          "type": "u8"
+        },
+        {
+          "name": "composition_commitment",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "commit_window",
+          "type": "i64"
+        },
+        {
+          "name": "reveal_window",
+          "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "resolve_appeal",
+      "docs": [
+        "Record what an appeal round did to the ruling it challenged.",
+        "",
+        "Permissionless: both rulings are on chain, so the comparison is a fact",
+        "rather than a report. `Reversed` means the outcome value changed --",
+        "a different label, or a different claimant share on a split. A reworded",
+        "rationale over the same outcome is `Modified`."
+      ],
+      "discriminator": [
+        225,
+        133,
+        69,
+        13,
+        240,
+        143,
+        68,
+        170
+      ],
+      "accounts": [
+        {
+          "name": "bench",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  101,
+                  110,
+                  99,
+                  104
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "appeal",
+          "writable": true
+        },
+        {
+          "name": "prior_ruling"
+        },
+        {
+          "name": "ruling"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "reveal_opinion",
+      "docs": [
+        "Reveal an opinion. The program recomputes the commitment from the",
+        "revealed values and refuses anything that does not reproduce it.",
+        "",
+        "Reveals only open once the commit phase is over -- either its deadline",
+        "passed, or every seat is filled so no further commitment is possible.",
+        "Without that rule a late juror could read a revealed vote and commit to",
+        "the same position, and the commitment scheme would be decorative."
+      ],
+      "discriminator": [
+        215,
+        87,
+        187,
+        61,
+        224,
+        135,
+        196,
+        151
+      ],
+      "accounts": [
+        {
+          "name": "juror",
+          "signer": true
+        },
+        {
+          "name": "opinion",
+          "writable": true
+        },
+        {
+          "name": "panel",
+          "writable": true
+        },
+        {
+          "name": "juror_record",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  106,
+                  117,
+                  114,
+                  111,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "juror"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "verdict_kind",
+          "type": {
+            "defined": {
+              "name": "VerdictKind"
+            }
+          }
+        },
+        {
+          "name": "claimant_bps",
+          "type": "u16"
+        },
+        {
+          "name": "reason",
+          "type": {
+            "option": {
+              "defined": {
+                "name": "UnadjudicableReason"
+              }
+            }
+          }
+        },
+        {
+          "name": "rationale_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "model_fingerprint",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "salt",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "seal_ruling",
+      "docs": [
+        "Seal the round.",
+        "",
+        "Writes the verdict, the ruling and rationale hashes, the evidence and",
+        "criteria the case was decided on, and the revealed panel composition.",
+        "There is no instruction that edits a `Ruling` afterwards. A correction",
+        "is a new round through the appeal path, which leaves the original",
+        "standing and readable beside its replacement."
+      ],
+      "discriminator": [
+        255,
+        122,
+        115,
+        90,
+        116,
+        167,
+        31,
+        62
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "bench"
+          ]
+        },
+        {
+          "name": "bench",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  101,
+                  110,
+                  99,
+                  104
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "docket",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  111,
+                  99,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "docket.docket_id",
+                "account": "Docket"
+              }
+            ]
+          }
+        },
+        {
+          "name": "panel",
+          "writable": true
+        },
+        {
+          "name": "ruling",
+          "writable": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "ruling_text_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "rationale_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "roster_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "prompt_template_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "composition_salt",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "set_juror_active",
+      "docs": [
+        "Take a model off the active roster, or put it back.",
+        "",
+        "The record itself is never deleted: its strike and dissent history is",
+        "part of the bench's published statistics and outlives its seat."
+      ],
+      "discriminator": [
+        202,
+        190,
+        123,
+        193,
+        207,
+        58,
+        52,
+        110
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true,
+          "relations": [
+            "bench"
+          ]
+        },
+        {
+          "name": "bench",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  101,
+                  110,
+                  99,
+                  104
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "juror_record",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  106,
+                  117,
+                  114,
+                  111,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "juror_record.juror",
+                "account": "Juror"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "active",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "slash_absent_juror",
+      "docs": [
+        "Slash a juror who committed and then never revealed.",
+        "",
+        "Withholding a reveal is the one move that breaks a commit-reveal panel:",
+        "a juror who dislikes where the round is heading can simply vanish. The",
+        "penalty is tiered by strike count and never reaches the whole bond. A",
+        "first-offence total burn would price an outage exactly like sustained",
+        "bad faith, and a juror who can lose everything for one missed reveal",
+        "learns to file the safe majority opinion instead of an honest minority",
+        "one -- which would destroy the thing this bench exists to record."
+      ],
+      "discriminator": [
+        185,
+        190,
+        100,
+        90,
+        225,
+        132,
+        159,
+        25
+      ],
+      "accounts": [
+        {
+          "name": "treasury",
+          "writable": true
+        },
+        {
+          "name": "bench",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  101,
+                  110,
+                  99,
+                  104
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "opinion",
+          "writable": true
+        },
+        {
+          "name": "panel"
+        },
+        {
+          "name": "juror_record",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  106,
+                  117,
+                  114,
+                  111,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "opinion.juror",
+                "account": "JurorOpinion"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "sweep_docket_residue",
+      "docs": [
+        "Move the treasury cut, plus any reward nobody came for, out of a docket.",
+        "",
+        "Gated on a claim window rather than on a claim count, so a juror who",
+        "never shows up cannot strand the remainder forever."
+      ],
+      "discriminator": [
+        231,
+        142,
+        78,
+        21,
+        126,
+        148,
+        45,
+        97
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true,
+          "relations": [
+            "bench"
+          ]
+        },
+        {
+          "name": "treasury",
+          "writable": true
+        },
+        {
+          "name": "bench",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  101,
+                  110,
+                  99,
+                  104
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "docket",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  111,
+                  99,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "docket.docket_id",
+                "account": "Docket"
+              }
+            ]
+          }
+        },
+        {
+          "name": "ruling",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "update_bench_revision",
+      "docs": [
+        "Mint the next bench revision.",
+        "",
+        "Roster changes are numbered like case numbers and never edited in place,",
+        "because a ruling is only interpretable against the roster that produced",
+        "it. The revision in force is `Bench::current_revision`; a revision's",
+        "retirement is the activation of its successor."
+      ],
+      "discriminator": [
+        65,
+        226,
+        204,
+        0,
+        238,
+        55,
+        51,
+        19
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "bench"
+          ]
+        },
+        {
+          "name": "bench",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  101,
+                  110,
+                  99,
+                  104
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "revision",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  118,
+                  105,
+                  115,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bench.current_revision.saturating_add(1)",
+                "account": "Bench"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "roster_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "prompt_template_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "panel_size",
+          "type": "u8"
+        },
+        {
+          "name": "note_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "withdraw_docket",
+      "docs": [
+        "Take back a docket that no panel was ever seated for.",
+        "",
+        "Only the filer, only while the docket is still `Filed`, and only after",
+        "the bench's grace period -- which gives the operator a fair window to",
+        "open a round before the case can be pulled out from under it. Once a",
+        "round opens this path closes for good, because from that moment jurors",
+        "have posted bonds against the case."
+      ],
+      "discriminator": [
+        74,
+        146,
+        70,
+        147,
+        171,
+        85,
+        212,
+        114
+      ],
+      "accounts": [
+        {
+          "name": "filer",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "docket"
+          ]
+        },
+        {
+          "name": "bench",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  101,
+                  110,
+                  99,
+                  104
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "docket",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  111,
+                  99,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "docket.docket_id",
+                "account": "Docket"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Appeal",
+      "discriminator": [
+        155,
+        196,
+        80,
+        143,
+        64,
+        220,
+        198,
+        177
+      ]
+    },
+    {
+      "name": "Bench",
+      "discriminator": [
+        186,
+        90,
+        238,
+        39,
+        87,
+        3,
+        95,
+        166
+      ]
+    },
+    {
+      "name": "BenchRevision",
+      "discriminator": [
+        50,
+        41,
+        49,
+        236,
+        115,
+        207,
+        219,
+        254
+      ]
+    },
+    {
+      "name": "Docket",
+      "discriminator": [
+        17,
+        244,
+        16,
+        81,
+        85,
+        93,
+        149,
+        157
+      ]
+    },
+    {
+      "name": "Juror",
+      "discriminator": [
+        209,
+        201,
+        239,
+        217,
+        237,
+        84,
+        189,
+        152
+      ]
+    },
+    {
+      "name": "JurorOpinion",
+      "discriminator": [
+        177,
+        123,
+        192,
+        156,
+        79,
+        2,
+        251,
+        235
+      ]
+    },
+    {
+      "name": "Panel",
+      "discriminator": [
+        223,
+        223,
+        14,
+        220,
+        233,
+        57,
+        156,
+        38
+      ]
+    },
+    {
+      "name": "Ruling",
+      "discriminator": [
+        145,
+        171,
+        222,
+        218,
+        29,
+        88,
+        137,
+        234
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "AppealFiled",
+      "discriminator": [
+        87,
+        171,
+        32,
+        112,
+        254,
+        40,
+        44,
+        130
+      ]
+    },
+    {
+      "name": "AppealResolved",
+      "discriminator": [
+        130,
+        12,
+        137,
+        191,
+        189,
+        217,
+        26,
+        189
+      ]
+    },
+    {
+      "name": "BenchRevisionActivated",
+      "discriminator": [
+        156,
+        34,
+        201,
+        18,
+        236,
+        73,
+        61,
+        20
+      ]
+    },
+    {
+      "name": "DissentRecorded",
+      "discriminator": [
+        16,
+        234,
+        155,
+        181,
+        107,
+        70,
+        136,
+        68
+      ]
+    },
+    {
+      "name": "DocketDismissed",
+      "discriminator": [
+        201,
+        164,
+        30,
+        144,
+        53,
+        183,
+        254,
+        83
+      ]
+    },
+    {
+      "name": "DocketFiled",
+      "discriminator": [
+        171,
+        28,
+        69,
+        60,
+        237,
+        101,
+        89,
+        47
+      ]
+    },
+    {
+      "name": "DocketWithdrawn",
+      "discriminator": [
+        12,
+        206,
+        113,
+        219,
+        182,
+        124,
+        86,
+        211
+      ]
+    },
+    {
+      "name": "JurorSlashed",
+      "discriminator": [
+        195,
+        75,
+        4,
+        101,
+        187,
+        246,
+        186,
+        211
+      ]
+    },
+    {
+      "name": "OpinionCommitted",
+      "discriminator": [
+        231,
+        181,
+        35,
+        224,
+        21,
+        110,
+        230,
+        223
+      ]
+    },
+    {
+      "name": "OpinionRevealed",
+      "discriminator": [
+        53,
+        171,
+        220,
+        77,
+        169,
+        114,
+        34,
+        249
+      ]
+    },
+    {
+      "name": "RoundForceClosed",
+      "discriminator": [
+        177,
+        31,
+        180,
+        123,
+        177,
+        214,
+        131,
+        216
+      ]
+    },
+    {
+      "name": "RoundOpened",
+      "discriminator": [
+        99,
+        173,
+        228,
+        72,
+        142,
+        57,
+        109,
+        178
+      ]
+    },
+    {
+      "name": "RulingSealed",
+      "discriminator": [
+        48,
+        153,
+        139,
+        15,
+        243,
+        211,
+        24,
+        19
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "MathOverflow",
+      "msg": "Arithmetic overflow"
+    },
+    {
+      "code": 6001,
+      "name": "PanelSizeOutOfRange",
+      "msg": "Panel size is outside the allowed range"
+    },
+    {
+      "code": 6002,
+      "name": "AppealPanelNotWider",
+      "msg": "An appeal panel must be wider than the panel it re-examines"
+    },
+    {
+      "code": 6003,
+      "name": "BpsOutOfRange",
+      "msg": "Basis-point value exceeds 10000"
+    },
+    {
+      "code": 6004,
+      "name": "PhaseWindowOutOfRange",
+      "msg": "Commit or reveal window is outside the allowed range"
+    },
+    {
+      "code": 6005,
+      "name": "DisputeClassTooLong",
+      "msg": "Dispute class tag is longer than the on-chain limit"
+    },
+    {
+      "code": 6006,
+      "name": "DepositBelowMinimum",
+      "msg": "Deposit is below the bench minimum"
+    },
+    {
+      "code": 6007,
+      "name": "TreasuryMismatch",
+      "msg": "Treasury account does not match the one registered on the bench"
+    },
+    {
+      "code": 6008,
+      "name": "InvalidDocketStatus",
+      "msg": "Docket is not in a state that allows this action"
+    },
+    {
+      "code": 6009,
+      "name": "RoundMismatch",
+      "msg": "Round index does not match the docket's current round"
+    },
+    {
+      "code": 6010,
+      "name": "RoundClosed",
+      "msg": "This round is already closed"
+    },
+    {
+      "code": 6011,
+      "name": "RoundStillOpen",
+      "msg": "This round is still open"
+    },
+    {
+      "code": 6012,
+      "name": "AppealLimitReached",
+      "msg": "Appeal limit for this docket has been reached"
+    },
+    {
+      "code": 6013,
+      "name": "AppealDepositTooSmall",
+      "msg": "An appeal must be funded at the required multiple of the round it challenges"
+    },
+    {
+      "code": 6014,
+      "name": "JurorNotActive",
+      "msg": "Juror is not active on the bench"
+    },
+    {
+      "code": 6015,
+      "name": "PanelFull",
+      "msg": "The panel for this round is already full"
+    },
+    {
+      "code": 6016,
+      "name": "CommitWindowClosed",
+      "msg": "The commit window has closed"
+    },
+    {
+      "code": 6017,
+      "name": "CommitWindowOpen",
+      "msg": "The commit window is still open; reveals start after it closes"
+    },
+    {
+      "code": 6018,
+      "name": "RevealWindowClosed",
+      "msg": "The reveal window has closed"
+    },
+    {
+      "code": 6019,
+      "name": "AlreadyRevealed",
+      "msg": "This opinion has already been revealed"
+    },
+    {
+      "code": 6020,
+      "name": "NotRevealed",
+      "msg": "This opinion has not been revealed"
+    },
+    {
+      "code": 6021,
+      "name": "AlreadyMarked",
+      "msg": "This opinion has already been checked against the sealed outcome"
+    },
+    {
+      "code": 6022,
+      "name": "CommitmentMismatch",
+      "msg": "Revealed opinion does not match the published commitment"
+    },
+    {
+      "code": 6023,
+      "name": "CompositionMismatch",
+      "msg": "Revealed panel composition does not match the published commitment"
+    },
+    {
+      "code": 6024,
+      "name": "BpsOnNonSplitVerdict",
+      "msg": "A claimant share may only be set on a Split verdict"
+    },
+    {
+      "code": 6025,
+      "name": "MissingUnadjudicableReason",
+      "msg": "An Unadjudicable verdict must state why"
+    },
+    {
+      "code": 6026,
+      "name": "ReasonOnDecidedVerdict",
+      "msg": "Only an Unadjudicable verdict carries a reason"
+    },
+    {
+      "code": 6027,
+      "name": "TallyFull",
+      "msg": "The tally has no room for another distinct outcome"
+    },
+    {
+      "code": 6028,
+      "name": "QuorumNotMet",
+      "msg": "Too few jurors revealed to carry a decision"
+    },
+    {
+      "code": 6029,
+      "name": "QuorumStillReachable",
+      "msg": "Quorum is still reachable; this round cannot be dismissed yet"
+    },
+    {
+      "code": 6030,
+      "name": "NoRevealedOpinions",
+      "msg": "No opinions were revealed for this round"
+    },
+    {
+      "code": 6031,
+      "name": "OpinionsOutOfOrder",
+      "msg": "Opinion accounts must be supplied in ascending juror order, with no repeats"
+    },
+    {
+      "code": 6032,
+      "name": "ForeignOpinionAccount",
+      "msg": "Opinion account does not belong to this docket round"
+    },
+    {
+      "code": 6033,
+      "name": "IncompleteOpinionSet",
+      "msg": "The supplied opinion accounts do not cover every revealed juror"
+    },
+    {
+      "code": 6034,
+      "name": "NotAbsent",
+      "msg": "This juror did not miss the reveal deadline"
+    },
+    {
+      "code": 6035,
+      "name": "BondAlreadySettled",
+      "msg": "This bond has already been settled"
+    },
+    {
+      "code": 6036,
+      "name": "RewardAlreadyClaimed",
+      "msg": "This reward has already been claimed"
+    },
+    {
+      "code": 6037,
+      "name": "ClaimWindowOpen",
+      "msg": "The claim window has not closed yet"
+    },
+    {
+      "code": 6038,
+      "name": "GraceOutOfRange",
+      "msg": "Grace period is outside the allowed range"
+    },
+    {
+      "code": 6039,
+      "name": "GracePeriodActive",
+      "msg": "The grace period has not elapsed yet"
+    },
+    {
+      "code": 6040,
+      "name": "AlreadySwept",
+      "msg": "This escrow has already been swept"
+    },
+    {
+      "code": 6041,
+      "name": "InsufficientEscrow",
+      "msg": "Escrow does not hold enough lamports for this transfer"
+    },
+    {
+      "code": 6042,
+      "name": "RentReserveViolation",
+      "msg": "Transfer would leave the account below its rent-exempt minimum"
+    },
+    {
+      "code": 6043,
+      "name": "AppealAlreadyResolved",
+      "msg": "This appeal has already been resolved"
+    },
+    {
+      "code": 6044,
+      "name": "PriorRulingMismatch",
+      "msg": "Prior ruling does not belong to the round under appeal"
+    }
+  ],
+  "types": [
+    {
+      "name": "Appeal",
+      "docs": [
+        "One appeal round on a docket.",
+        "",
+        "`heard` is stored, not derived at read time. It is the denominator of the",
+        "reversal rate, and an appeal dismissed for want of a quorum must never",
+        "enter that denominator."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "docket_id",
+            "type": "u64"
+          },
+          {
+            "name": "round",
+            "docs": [
+              "The round this appeal opens. 1-based."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "appellant",
+            "type": "pubkey"
+          },
+          {
+            "name": "deposit_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "outcome",
+            "docs": [
+              "`None` until the round resolves."
+            ],
+            "type": {
+              "option": {
+                "defined": {
+                  "name": "AppealOutcome"
+                }
+              }
+            }
+          },
+          {
+            "name": "heard",
+            "type": "bool"
+          },
+          {
+            "name": "reversed_outcome",
+            "docs": [
+              "True only when the outcome value changed. A reworded rationale is",
+              "`Modified`, never `Reversed`."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "prior_outcome",
+            "type": {
+              "defined": {
+                "name": "Outcome"
+              }
+            }
+          },
+          {
+            "name": "resulting_outcome",
+            "type": {
+              "option": {
+                "defined": {
+                  "name": "Outcome"
+                }
+              }
+            }
+          },
+          {
+            "name": "panel_size",
+            "type": "u8"
+          },
+          {
+            "name": "bench_revision",
+            "type": "u32"
+          },
+          {
+            "name": "filed_at",
+            "type": "i64"
+          },
+          {
+            "name": "decided_at",
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "AppealFiled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "docket_id",
+            "type": "u64"
+          },
+          {
+            "name": "round",
+            "type": "u8"
+          },
+          {
+            "name": "appellant",
+            "type": "pubkey"
+          },
+          {
+            "name": "deposit_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "prior_outcome",
+            "type": {
+              "defined": {
+                "name": "Outcome"
+              }
+            }
+          },
+          {
+            "name": "filed_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "AppealOutcome",
+      "docs": [
+        "How one appeal round ended.",
+        "",
+        "`Affirmed` / `Modified` / `Reversed` mean a wider panel actually",
+        "re-examined the ruling. `DismissedUnheard` and `Withdrawn` mean it did not,",
+        "and those two stay out of the reversal denominator: counting them would",
+        "drive the published reversal rate down without any ruling having been",
+        "looked at a second time."
+      ],
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Affirmed"
+          },
+          {
+            "name": "Modified"
+          },
+          {
+            "name": "Reversed"
+          },
+          {
+            "name": "DismissedUnheard"
+          },
+          {
+            "name": "Withdrawn"
+          }
+        ]
+      }
+    },
+    {
+      "name": "AppealResolved",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "docket_id",
+            "type": "u64"
+          },
+          {
+            "name": "round",
+            "type": "u8"
+          },
+          {
+            "name": "outcome",
+            "type": {
+              "defined": {
+                "name": "AppealOutcome"
+              }
+            }
+          },
+          {
+            "name": "heard",
+            "type": "bool"
+          },
+          {
+            "name": "reversed_outcome",
+            "type": "bool"
+          },
+          {
+            "name": "prior_outcome",
+            "type": {
+              "defined": {
+                "name": "Outcome"
+              }
+            }
+          },
+          {
+            "name": "resulting_outcome",
+            "type": {
+              "option": {
+                "defined": {
+                  "name": "Outcome"
+                }
+              }
+            }
+          },
+          {
+            "name": "decided_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Bench",
+      "docs": [
+        "The bench: global authority, treasury sink, the monotonic case counter, and",
+        "the aggregate honesty counters.",
+        "",
+        "The counters live here so published figures are read off chain state rather",
+        "than hardcoded into a page. `total_sealed` counts cases; `total_opinions`",
+        "and `total_dissenting_opinions` count individual votes. Those are different",
+        "denominators measuring different things and must never be merged."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "treasury",
+            "type": "pubkey"
+          },
+          {
+            "name": "docket_counter",
+            "type": "u64"
+          },
+          {
+            "name": "total_sealed",
+            "docs": [
+              "Cases sealed, counted once per docket. An appeal re-seals the same case",
+              "and does not increment this -- otherwise appealed cases would be",
+              "over-weighted in every rate that divides by it."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "total_opinions",
+            "docs": [
+              "Individual juror opinions folded into a seal, all rounds."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "total_dissenting_opinions",
+            "docs": [
+              "Of those, the ones outside the majority. Vote-unit minority rate."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "total_dissenting_cases",
+            "docs": [
+              "Cases where the panel was not unanimous. Case-unit dissent rate."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "total_appeals_heard",
+            "type": "u64"
+          },
+          {
+            "name": "total_appeals_reversed",
+            "type": "u64"
+          },
+          {
+            "name": "current_revision",
+            "type": "u32"
+          },
+          {
+            "name": "default_panel_size",
+            "type": "u8"
+          },
+          {
+            "name": "min_deposit_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "juror_bond_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "juror_reward_bps",
+            "docs": [
+              "Share of a round's deposit that funds juror rewards. The remainder is",
+              "the treasury cut."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "filed_withdraw_grace",
+            "docs": [
+              "How long a filed docket must sit unopened before its filer may take the",
+              "deposit back. Gives the operator a fair window to seat a panel without",
+              "letting an ignored docket hold the money forever."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "force_close_grace",
+            "docs": [
+              "How long past a round's reveal deadline before anyone may force it",
+              "closed. Long enough that an operator who intended to seal has plainly",
+              "stopped, because a force close destroys a round that could still have",
+              "been sealed."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "BenchRevision",
+      "docs": [
+        "One composition of the panel.",
+        "",
+        "Panel composition is a procedurally significant choice, not an",
+        "implementation detail: the same procedure run by different models produces",
+        "materially different outcomes. Every change gets a revision number in the",
+        "same style as a case number, so a ruling can always be read against the",
+        "panel that produced it. A revision is never edited -- a change mints the",
+        "next one, and the revision in force is `Bench::current_revision`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "revision",
+            "type": "u32"
+          },
+          {
+            "name": "roster_hash",
+            "docs": [
+              "Hash of the model roster: ids and versions, in panel order."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "prompt_template_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "panel_size",
+            "type": "u8"
+          },
+          {
+            "name": "note_hash",
+            "docs": [
+              "Hash of the human-readable note explaining why the roster changed."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "activated_at",
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "BenchRevisionActivated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "revision",
+            "type": "u32"
+          },
+          {
+            "name": "roster_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "prompt_template_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "panel_size",
+            "type": "u8"
+          },
+          {
+            "name": "activated_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "DissentRecorded",
+      "docs": [
+        "One minority opinion, emitted separately from the seal.",
+        "",
+        "The dissent already lives in its `JurorOpinion` account; this event exists",
+        "so an indexer that follows logs rather than scanning accounts still records",
+        "every minority position without having to be told to go looking for it."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "docket_id",
+            "type": "u64"
+          },
+          {
+            "name": "round",
+            "type": "u8"
+          },
+          {
+            "name": "juror",
+            "type": "pubkey"
+          },
+          {
+            "name": "outcome",
+            "type": {
+              "defined": {
+                "name": "Outcome"
+              }
+            }
+          },
+          {
+            "name": "reason",
+            "type": {
+              "option": {
+                "defined": {
+                  "name": "UnadjudicableReason"
+                }
+              }
+            }
+          },
+          {
+            "name": "rationale_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "model_fingerprint",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "majority_outcome",
+            "type": {
+              "defined": {
+                "name": "Outcome"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Docket",
+      "docs": [
+        "A filed dispute.",
+        "",
+        "`evidence_hash` and `criteria_hash` are written once at filing and there is",
+        "no instruction anywhere in this program that rewrites them. Swapping",
+        "evidence after seeing how a panel leans therefore has no code path, which",
+        "is a stronger guarantee than a rule saying not to."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "docket_id",
+            "type": "u64"
+          },
+          {
+            "name": "filer",
+            "type": "pubkey"
+          },
+          {
+            "name": "claimant",
+            "type": "pubkey"
+          },
+          {
+            "name": "respondent",
+            "type": "pubkey"
+          },
+          {
+            "name": "evidence_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "criteria_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "dispute_class",
+            "type": "string"
+          },
+          {
+            "name": "deposit_lamports",
+            "docs": [
+              "Everything escrowed against this case across all rounds."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "unbudgeted_lamports",
+            "docs": [
+              "Escrow not yet assigned to a round. `open_round` moves this into the",
+              "round's reward budget, so an appeal deposit funds the appeal panel and",
+              "cannot be paid out twice."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "status",
+            "type": {
+              "defined": {
+                "name": "DocketStatus"
+              }
+            }
+          },
+          {
+            "name": "round",
+            "docs": [
+              "Current round. 0 is the original hearing; 1 and up are appeals."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "sealed_round",
+            "docs": [
+              "Round whose ruling is in force. Differs from `round` while an appeal is",
+              "open, and stays put when an appeal is dismissed unheard -- the ruling",
+              "under appeal survives a hearing that never happened."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "appeal_count",
+            "type": "u8"
+          },
+          {
+            "name": "last_panel_size",
+            "docs": [
+              "Size of the most recently opened panel. An appeal panel must be wider."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "filed_at",
+            "type": "i64"
+          },
+          {
+            "name": "sealed_at",
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "DocketDismissed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "docket_id",
+            "type": "u64"
+          },
+          {
+            "name": "round",
+            "type": "u8"
+          },
+          {
+            "name": "revealed",
+            "type": "u8"
+          },
+          {
+            "name": "quorum",
+            "type": "u8"
+          },
+          {
+            "name": "refunded_lamports",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "DocketFiled",
+      "docs": [
+        "A dispute entered the docket."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "docket_id",
+            "type": "u64"
+          },
+          {
+            "name": "filer",
+            "type": "pubkey"
+          },
+          {
+            "name": "claimant",
+            "type": "pubkey"
+          },
+          {
+            "name": "respondent",
+            "type": "pubkey"
+          },
+          {
+            "name": "evidence_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "criteria_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "deposit_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "filed_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "DocketStatus",
+      "docs": [
+        "Lifecycle of a docket.",
+        "",
+        "`Filed -> UnderReview -> Sealed`, and an appeal re-enters through",
+        "`Sealed -> Appealed -> UnderReview -> Sealed`. `Dismissed` is the terminal",
+        "branch for a case no panel ever decided -- it is deliberately not a verdict,",
+        "because a case nobody ruled on and a case ruled a draw are different facts."
+      ],
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Filed"
+          },
+          {
+            "name": "UnderReview"
+          },
+          {
+            "name": "Sealed"
+          },
+          {
+            "name": "Appealed"
+          },
+          {
+            "name": "Dismissed"
+          }
+        ]
+      }
+    },
+    {
+      "name": "DocketWithdrawn",
+      "docs": [
+        "A filer took back an unopened docket."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "docket_id",
+            "type": "u64"
+          },
+          {
+            "name": "filer",
+            "type": "pubkey"
+          },
+          {
+            "name": "refunded_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "withdrawn_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Juror",
+      "docs": [
+        "A model seated on the bench.",
+        "",
+        "`dissents` is kept per juror on purpose: a single model holding most of the",
+        "minority opinions is not a sensitive model, it is a differently aligned one,",
+        "and that is a signal to reconsider the roster. An aggregate rate hides it."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "juror",
+            "type": "pubkey"
+          },
+          {
+            "name": "model_id_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "lens_hash",
+            "docs": [
+              "Hash of the reading this juror is instructed to apply."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "active",
+            "type": "bool"
+          },
+          {
+            "name": "commits",
+            "type": "u32"
+          },
+          {
+            "name": "reveals",
+            "type": "u32"
+          },
+          {
+            "name": "strikes",
+            "docs": [
+              "Missed reveals. Drives the slash tier and never decreases."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "dissents",
+            "type": "u32"
+          },
+          {
+            "name": "slashed_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "JurorOpinion",
+      "docs": [
+        "One panel member's opinion on one round.",
+        "",
+        "This account is created at commit time and is never closed. Losing opinions",
+        "stay on chain with their own rationale hash and model fingerprint: keeping",
+        "the minority rather than discarding it is the point of the archive, because",
+        "a panel that never disagrees is not a panel that is right, it is a panel",
+        "whose members are not separate.",
+        "",
+        "`model_fingerprint` is a statistical attribution record, not a",
+        "cryptographic proof of origin. It is committed because roster drift is worth",
+        "auditing, not because it proves which model wrote the text."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "docket_id",
+            "type": "u64"
+          },
+          {
+            "name": "round",
+            "type": "u8"
+          },
+          {
+            "name": "juror",
+            "type": "pubkey"
+          },
+          {
+            "name": "commitment",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "committed_at",
+            "type": "i64"
+          },
+          {
+            "name": "bond_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "revealed",
+            "type": "bool"
+          },
+          {
+            "name": "revealed_at",
+            "type": "i64"
+          },
+          {
+            "name": "outcome",
+            "type": {
+              "defined": {
+                "name": "Outcome"
+              }
+            }
+          },
+          {
+            "name": "reason",
+            "type": {
+              "option": {
+                "defined": {
+                  "name": "UnadjudicableReason"
+                }
+              }
+            }
+          },
+          {
+            "name": "rationale_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "model_fingerprint",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "is_dissent",
+            "docs": [
+              "Set by `mark_dissent` once the round is sealed. The program compares",
+              "this opinion to the sealed outcome itself; no caller asserts it."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "dissent_marked",
+            "docs": [
+              "Whether `is_dissent` has been computed. Distinguishes \"not a dissent\"",
+              "from \"not yet checked\", which are the same `false` otherwise."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "slashed",
+            "type": "bool"
+          },
+          {
+            "name": "bond_settled",
+            "docs": [
+              "Bond returned or forfeited."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "reward_claimed",
+            "docs": [
+              "Reward pulled."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "JurorSlashed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "docket_id",
+            "type": "u64"
+          },
+          {
+            "name": "round",
+            "type": "u8"
+          },
+          {
+            "name": "juror",
+            "type": "pubkey"
+          },
+          {
+            "name": "strike",
+            "docs": [
+              "Strike number this slash was priced at."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "tier_bps",
+            "type": "u64"
+          },
+          {
+            "name": "slashed_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "returned_lamports",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OpinionCommitted",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "docket_id",
+            "type": "u64"
+          },
+          {
+            "name": "round",
+            "type": "u8"
+          },
+          {
+            "name": "juror",
+            "type": "pubkey"
+          },
+          {
+            "name": "commitment",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "committed_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OpinionRevealed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "docket_id",
+            "type": "u64"
+          },
+          {
+            "name": "round",
+            "type": "u8"
+          },
+          {
+            "name": "juror",
+            "type": "pubkey"
+          },
+          {
+            "name": "outcome",
+            "type": {
+              "defined": {
+                "name": "Outcome"
+              }
+            }
+          },
+          {
+            "name": "reason",
+            "type": {
+              "option": {
+                "defined": {
+                  "name": "UnadjudicableReason"
+                }
+              }
+            }
+          },
+          {
+            "name": "rationale_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "model_fingerprint",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "revealed_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Outcome",
+      "docs": [
+        "An outcome value: the label plus, for a split, its division.",
+        "",
+        "Two splits with different shares are two different outcomes, which is why",
+        "the share travels with the label instead of being folded into it. Equality",
+        "on this struct is the reversal test."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "kind",
+            "type": {
+              "defined": {
+                "name": "VerdictKind"
+              }
+            }
+          },
+          {
+            "name": "claimant_bps",
+            "docs": [
+              "Claimant's share in basis points. Meaningful only on `Split`; forced to",
+              "zero on every other label so a junk value cannot split one tally bucket",
+              "into two and manufacture a hung panel."
+            ],
+            "type": "u16"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OutcomeTally",
+      "docs": [
+        "One bucket of the running vote count for a round."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "outcome",
+            "type": {
+              "defined": {
+                "name": "Outcome"
+              }
+            }
+          },
+          {
+            "name": "votes",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Panel",
+      "docs": [
+        "One hearing of one docket: the commit-reveal window and the running tally.",
+        "",
+        "`composition_commitment` is the operator's own pre-commitment. The roster,",
+        "prompt template and a salt are hashed and published here *before* any model",
+        "is called, and the preimage is revealed at seal time. Running a panel,",
+        "reading the result, and then choosing a favourable composition is therefore",
+        "not merely against policy -- it fails a hash check."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "docket_id",
+            "type": "u64"
+          },
+          {
+            "name": "round",
+            "type": "u8"
+          },
+          {
+            "name": "bench_revision",
+            "type": "u32"
+          },
+          {
+            "name": "panel_size",
+            "type": "u8"
+          },
+          {
+            "name": "committed",
+            "type": "u8"
+          },
+          {
+            "name": "revealed",
+            "type": "u8"
+          },
+          {
+            "name": "commit_deadline",
+            "type": "i64"
+          },
+          {
+            "name": "reveal_deadline",
+            "type": "i64"
+          },
+          {
+            "name": "composition_commitment",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "reward_budget",
+            "docs": [
+              "Escrow assigned to this round, from which juror rewards are paid."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "opened_at",
+            "type": "i64"
+          },
+          {
+            "name": "tally",
+            "docs": [
+              "Votes grouped by outcome value. Bounded by the panel cap, so it can",
+              "never grow past its allocated space."
+            ],
+            "type": {
+              "vec": {
+                "defined": {
+                  "name": "OutcomeTally"
+                }
+              }
+            }
+          },
+          {
+            "name": "reason_tally",
+            "docs": [
+              "Reasons given by jurors who voted `Unadjudicable`, indexed by",
+              "`UnadjudicableReason::index`."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                3
+              ]
+            }
+          },
+          {
+            "name": "fingerprint_chain",
+            "docs": [
+              "Running hash over every revealed model fingerprint, in reveal order.",
+              "Accumulated as reveals arrive so sealing needs no extra accounts, and",
+              "the reveal events carry the order a verifier replays."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "closed",
+            "docs": [
+              "Set by `seal_ruling` or by either dismissal path. A closed round accepts",
+              "no further commits, reveals or seals."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RoundForceClosed",
+      "docs": [
+        "A round nobody sealed was closed by a third party so the bonds could move.",
+        "",
+        "Distinct from `DocketDismissed`: that one is the operator deciding a round",
+        "cannot proceed, this one is the operator having stopped answering."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "docket_id",
+            "type": "u64"
+          },
+          {
+            "name": "round",
+            "type": "u8"
+          },
+          {
+            "name": "revealed",
+            "type": "u8"
+          },
+          {
+            "name": "quorum",
+            "type": "u8"
+          },
+          {
+            "name": "was_sealable",
+            "docs": [
+              "True when the round had the votes to be sealed and was abandoned anyway."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "closed_by",
+            "type": "pubkey"
+          },
+          {
+            "name": "refunded_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "closed_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RoundOpened",
+      "docs": [
+        "A hearing opened. Emitted before any model runs, and it carries the",
+        "operator's own pre-commitment to the panel composition."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "docket_id",
+            "type": "u64"
+          },
+          {
+            "name": "round",
+            "type": "u8"
+          },
+          {
+            "name": "panel_size",
+            "type": "u8"
+          },
+          {
+            "name": "bench_revision",
+            "type": "u32"
+          },
+          {
+            "name": "composition_commitment",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "commit_deadline",
+            "type": "i64"
+          },
+          {
+            "name": "reveal_deadline",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Ruling",
+      "docs": [
+        "A sealed decision on one round of one docket.",
+        "",
+        "One `Ruling` per round, and nothing in this program mutates the verdict",
+        "fields after creation. A correction is a new round through the appeal path,",
+        "which leaves the original ruling standing and readable beside it. That is",
+        "the whole reason there is no `amend_ruling` instruction."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "docket_id",
+            "type": "u64"
+          },
+          {
+            "name": "round",
+            "type": "u8"
+          },
+          {
+            "name": "verdict_kind",
+            "type": {
+              "defined": {
+                "name": "VerdictKind"
+              }
+            }
+          },
+          {
+            "name": "claimant_bps",
+            "type": "u16"
+          },
+          {
+            "name": "unadjudicable_reason",
+            "type": {
+              "option": {
+                "defined": {
+                  "name": "UnadjudicableReason"
+                }
+              }
+            }
+          },
+          {
+            "name": "no_majority",
+            "docs": [
+              "True when the label is `Unadjudicable` because the panel did not",
+              "converge, rather than because the panel decided the case could not be",
+              "judged. Two very different facts that share one label, kept apart."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "ruling_text_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "rationale_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "evidence_hash",
+            "docs": [
+              "Copied from the docket at seal time. A reader holding only this account",
+              "can still check the evidence bundle it was decided on."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "criteria_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "roster_hash",
+            "docs": [
+              "Revealed preimage components of the panel's pre-commitment."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "prompt_template_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "panel_fingerprint",
+            "docs": [
+              "Hash over every revealed juror fingerprint, in ascending juror order."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "bench_revision",
+            "type": "u32"
+          },
+          {
+            "name": "panel_size",
+            "type": "u8"
+          },
+          {
+            "name": "revealed_count",
+            "type": "u8"
+          },
+          {
+            "name": "dissent_count",
+            "type": "u8"
+          },
+          {
+            "name": "consensus_bps",
+            "docs": [
+              "Majority share of the revealed panel, in basis points, floored."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "reward_per_juror",
+            "type": "u64"
+          },
+          {
+            "name": "rewards_claimed",
+            "type": "u8"
+          },
+          {
+            "name": "residue_swept",
+            "type": "bool"
+          },
+          {
+            "name": "sealed_at",
+            "type": "i64"
+          },
+          {
+            "name": "sealed_by",
+            "type": "pubkey"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RulingSealed",
+      "docs": [
+        "A ruling was sealed. The indexer builds the archive from this."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "docket_id",
+            "type": "u64"
+          },
+          {
+            "name": "round",
+            "type": "u8"
+          },
+          {
+            "name": "outcome",
+            "type": {
+              "defined": {
+                "name": "Outcome"
+              }
+            }
+          },
+          {
+            "name": "unadjudicable_reason",
+            "type": {
+              "option": {
+                "defined": {
+                  "name": "UnadjudicableReason"
+                }
+              }
+            }
+          },
+          {
+            "name": "no_majority",
+            "type": "bool"
+          },
+          {
+            "name": "ruling_text_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "rationale_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "evidence_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "roster_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "panel_fingerprint",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "bench_revision",
+            "type": "u32"
+          },
+          {
+            "name": "panel_size",
+            "type": "u8"
+          },
+          {
+            "name": "revealed_count",
+            "type": "u8"
+          },
+          {
+            "name": "dissent_count",
+            "type": "u8"
+          },
+          {
+            "name": "consensus_bps",
+            "type": "u16"
+          },
+          {
+            "name": "sealed_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "UnadjudicableReason",
+      "docs": [
+        "Why a panel declined to decide.",
+        "",
+        "Recorded as its own outcome instead of being rounded into a win for",
+        "whichever side happens to be closer. A rising share of these is",
+        "information about the disputes arriving, not noise to be smoothed away."
+      ],
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "InsufficientEvidence"
+          },
+          {
+            "name": "AmbiguousStandard"
+          },
+          {
+            "name": "OutOfScope"
+          }
+        ]
+      }
+    },
+    {
+      "name": "VerdictKind",
+      "docs": [
+        "The four labels a panel can produce. Adding a fifth is a program change and",
+        "an archive migration, never a client-side convention."
+      ],
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "ForClaimant"
+          },
+          {
+            "name": "ForRespondent"
+          },
+          {
+            "name": "Split"
+          },
+          {
+            "name": "Unadjudicable"
+          }
+        ]
+      }
+    }
+  ]
+}
