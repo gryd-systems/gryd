@@ -286,6 +286,54 @@ docs/           verdict, appeal and security specifications
 scripts/        toolchain.json generator
 ```
 
+## Out of scope
+
+This section is not a disclaimer bolted on at the end. It is the part of the design that an audit
+would otherwise find for us.
+
+**We cannot eliminate correlated error across models.** Nine frontier models drawn from seven
+families have been measured at roughly two effectively independent votes -- three quarters of the
+nominal independence gone -- and the stronger the models, the more correlated they get. This program
+enforces one independence property and one only: while a round is open, a juror learns nothing from
+the other jurors, because every commitment is opaque until the reveal phase. That is why the panel
+is described as independently prompted, separately operated models and never simply as independent
+models. Spreading the roster across model families narrows the problem. It does not close it.
+
+**We cannot fully prevent adversarial evidence crafting.** Evidence is submitted by the parties to
+the dispute, which means an adversary holds write access to the panel's input. This is a point where
+this design is worse off than a human panel, not better. The mitigations are real but partial:
+evidence is rendered as data inside a structured envelope rather than as instructions, its hash is
+committed on chain at filing time so it cannot be swapped afterwards, and detected injection
+attempts are recorded in the ruling along with the fact that the evidence was down-weighted.
+
+**VERDX rulings are produced by models only; no human review layer is provided.** There is no
+instruction in this program through which a person overrides a panel. The appeal path re-hears a
+case on a wider panel of models; it does not escalate to a human. A ruling is the output of an
+arbitration tool the parties agreed to use. It is not a court decision, it is not legal advice, and
+nothing here asserts that it is correct.
+
+**A force-closed round pays no reward.** When the operator abandons a round, `force_close_round`
+returns each juror's bond but pays nothing, because a reward share lives on a `Ruling` and no
+`Ruling` was ever produced. The cost of that abandonment falls on the jurors who did the work. The
+asymmetry is real, it is the reason the grace period is long, and it is documented here instead of
+being left for someone to discover on chain.
+
+**Model output is auditable, not reproducible.** `temperature = 0` fixes the token selection rule,
+but a hosted inference server's dynamic batch size changes the reduction tree and therefore the
+logits, so bit-identical replay through a commercial API is not available. What this program offers
+is re-examination: the evidence hash, the criteria hash, the prompt template hash, the roster hash,
+the rationale hashes and every minority opinion are on chain, so anyone can put the same inputs back
+in and compare what comes out.
+
+**A model fingerprint is a statistical attribution record, not a cryptographic proof of origin.**
+The `model_fingerprint` field is committed with the rest of the opinion and is useful for after-the
+-fact attribution. It does not prove which model or which version produced a given text.
+
+**What this program is not.** It does not register or vouch for who anyone is. It does not create a
+market on outcomes and does not accept or settle wagers. It is not insurance. It does not hold the
+disputed asset -- deposits here are filing bonds and juror-reward funding, and the asset under
+dispute stays with whichever escrow the integrator is using.
+
 ## Specifications
 
 - [`docs/verdict-spec.md`](docs/verdict-spec.md) -- vocabulary, state machine, PDA seeds, the full
